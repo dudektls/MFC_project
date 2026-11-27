@@ -89,15 +89,15 @@ class ShopUiTests
     static void PressSpin(CShoppingMallDlg& shop, bool increase)
     {
         CRect client;
-        shop.m_spin.GetClientRect(&client);
+        shop.m_cartSpin.GetClientRect(&client);
         const LPARAM point = MAKELPARAM(client.Width() / 2,
             increase ? client.Height() / 4 : client.Height() * 3 / 4);
-        shop.m_spin.SendMessage(WM_LBUTTONDOWN, MK_LBUTTON, point);
-        shop.m_spin.SendMessage(WM_LBUTTONUP, 0, point);
+        shop.m_cartSpin.SendMessage(WM_LBUTTONDOWN, MK_LBUTTON, point);
+        shop.m_cartSpin.SendMessage(WM_LBUTTONUP, 0, point);
     }
     static void History(CShoppingMallDlg& shop, const CString& total, const CString& product)
     {
-        COrdersDlg history(shop.m_store.Orders(), &shop);
+        COrdersDlg history(shop.m_store, &shop);
         Check(history.Create(IDD_ORDERS_DIALOG, &shop) != FALSE, "create history dialog");
         auto* list = static_cast<CListCtrl*>(history.GetDlgItem(IDC_ORDER_LIST));
         Check(list->GetItemCount() == 1, "history contains only current user order");
@@ -125,10 +125,13 @@ public:
             Click(shop, IDC_ADD_BUTTON);
             Check(shop.m_store.CartTotal() == 59000 && Text(shop, IDC_TOTAL) == L"합계: 59,000원", "add button binding");
             Check(shop.m_products.GetItemText(0, 2) == L"11", "adding to cart immediately lowers displayed stock");
+            Check(shop.m_cartQuantity.IsWindowEnabled() && Text(shop, IDC_CART_QUANTITY_EDIT) == L"1", "selected cart has separate quantity control");
             shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"2");
+            Check(shop.m_store.Cart().at(1) == 1, "new item quantity does not edit selected cart");
+            shop.SetDlgItemText(IDC_CART_QUANTITY_EDIT, L"2");
             Check(shop.m_store.Cart().at(1) == 2 && Text(shop, IDC_TOTAL) == L"합계: 118,000원", "edit instant total");
             Check(shop.m_products.GetItemText(0, 2) == L"10", "quantity edit immediately lowers displayed stock");
-            shop.m_spin.SetPos32(3);
+            shop.m_cartSpin.SetPos32(3);
             Check(shop.m_store.Cart().at(1) == 3 && Text(shop, IDC_TOTAL) == L"합계: 177,000원", "spin instant total");
             Check(shop.m_products.GetItemText(0, 2) == L"9", "spinner immediately updates displayed stock");
             PressSpin(shop, true);
@@ -136,7 +139,7 @@ public:
             PressSpin(shop, false);
             Check(shop.m_store.Cart().at(1) == 3 && Text(shop, IDC_TOTAL) == L"합계: 177,000원", "lower arrow mouse click decreases quantity");
             Check(shop.m_products.GetItemText(0, 2) == L"9", "decreasing quantity returns displayed stock");
-            shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"1");
+            shop.SetDlgItemText(IDC_CART_QUANTITY_EDIT, L"1");
             for (int expected = 2; expected <= 6; ++expected)
             {
                 PressSpin(shop, true);
@@ -153,28 +156,28 @@ public:
             Check(shop.m_store.Cart().at(1) == 1, "spinner cannot decrease below one");
             // OS에서 큰 증가량을 제안해도 앱은 1만 반영하는지 실제 클릭으로 검사합니다.
             UDACCEL accelerated{0, 2};
-            shop.m_spin.SetAccel(1, &accelerated);
+            shop.m_cartSpin.SetAccel(1, &accelerated);
             PressSpin(shop, true);
             Check(shop.m_store.Cart().at(1) == 2, "accelerated click is normalized to one");
             UDACCEL singleStep{0, 1};
-            shop.m_spin.SetAccel(1, &singleStep);
-            shop.m_quantity.SendMessage(WM_KEYDOWN, VK_UP, 1);
-            shop.m_quantity.SendMessage(WM_KEYUP, VK_UP, 1);
+            shop.m_cartSpin.SetAccel(1, &singleStep);
+            shop.m_cartQuantity.SendMessage(WM_KEYDOWN, VK_UP, 1);
+            shop.m_cartQuantity.SendMessage(WM_KEYUP, VK_UP, 1);
             Check(shop.m_store.Cart().at(1) == 3, "keyboard up increases exactly one");
-            shop.m_quantity.SendMessage(WM_KEYDOWN, VK_DOWN, 1);
-            shop.m_quantity.SendMessage(WM_KEYUP, VK_DOWN, 1);
+            shop.m_cartQuantity.SendMessage(WM_KEYDOWN, VK_DOWN, 1);
+            shop.m_cartQuantity.SendMessage(WM_KEYUP, VK_DOWN, 1);
             Check(shop.m_store.Cart().at(1) == 2, "keyboard down decreases exactly one");
-            shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"3");
-            shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"99");
+            shop.SetDlgItemText(IDC_CART_QUANTITY_EDIT, L"3");
+            shop.SetDlgItemText(IDC_CART_QUANTITY_EDIT, L"99");
             Check(shop.m_store.Cart().at(1) == 3 && Text(shop, IDC_STATUS).Find(L"재고") >= 0, "stock validation UI");
             Check(shop.m_products.GetItemText(0, 2) == L"9", "invalid edit preserves displayed stock");
             Click(shop, IDC_ORDER_BUTTON);
             Check(shop.m_store.Orders().empty(), "invalid quantity blocks order");
-            shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"0");
+            shop.SetDlgItemText(IDC_CART_QUANTITY_EDIT, L"0");
             Check(shop.m_store.Cart().at(1) == 3, "zero edit preserves quantity");
-            shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"");
+            shop.SetDlgItemText(IDC_CART_QUANTITY_EDIT, L"");
             Check(shop.m_store.Cart().at(1) == 3, "empty edit preserves quantity");
-            shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"2");
+            shop.SetDlgItemText(IDC_CART_QUANTITY_EDIT, L"2");
             LRESULT result = 0;
             shop.OnProductClicked(nullptr, &result);
             shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"1");
@@ -274,7 +277,7 @@ public:
             Click(restored, IDC_ADD_BUTTON);
             Click(restored, IDC_ORDER_BUTTON);
             Check(restored.m_store.Orders().size() == 2 && restored.m_store.Orders()[1].id == 3, "same user second purchase");
-            COrdersDlg multiple(restored.m_store.Orders(), &restored);
+            COrdersDlg multiple(restored.m_store, &restored);
             Check(multiple.Create(IDD_ORDERS_DIALOG, &restored) != FALSE, "multiple orders dialog");
             auto* list = static_cast<CListCtrl*>(multiple.GetDlgItem(IDC_ORDER_LIST));
             Check(list->GetItemCount() == 2 && list->GetItemText(0, 0) == L"0003" &&
@@ -282,6 +285,13 @@ public:
             list->SetItemState(0, 0, LVIS_SELECTED | LVIS_FOCUSED);
             list->SetItemState(1, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
             Check(Text(multiple, IDC_ORDER_DETAILS).Find(L"133,000원") >= 0, "older order selection updates details");
+            questionAnswer = IDNO;
+            multiple.SendMessage(WM_COMMAND, MAKEWPARAM(IDC_RESET_STOCK, BN_CLICKED));
+            Check(restored.m_store.FindProduct(1)->stock == 10, "cancel stock reset from history");
+            questionAnswer = IDYES;
+            multiple.SendMessage(WM_COMMAND, MAKEWPARAM(IDC_RESET_STOCK, BN_CLICKED));
+            Check(restored.m_store.FindProduct(1)->stock == 12 && restored.m_store.Orders().size() == 2,
+                "confirm stock reset from history preserves orders");
             multiple.DestroyWindow();
         }
     }

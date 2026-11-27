@@ -8,8 +8,8 @@
 class COrdersDlg : public CDialogEx
 {
 public:
-    COrdersDlg(std::vector<Order> orders, CWnd* parent)
-        : CDialogEx(IDD_ORDERS_DIALOG, parent), m_orders(std::move(orders)) {}
+    COrdersDlg(ShopStore& store, CWnd* parent)
+        : CDialogEx(IDD_ORDERS_DIALOG, parent), m_store(store), m_orders(store.Orders()) {}
 
 protected:
     BOOL OnInitDialog() override
@@ -43,6 +43,21 @@ protected:
         return TRUE;
     }
 
+    BOOL OnCommand(WPARAM wParam, LPARAM lParam) override
+    {
+        if (LOWORD(wParam) == IDC_RESET_STOCK && HIWORD(wParam) == BN_CLICKED)
+        {
+            if (AfxMessageBox(L"모든 상품의 재고를 초기 수량으로 되돌릴까요?\n주문내역과 장바구니는 유지되며, 장바구니에 담긴 수량은 남은 재고에 반영됩니다.", MB_YESNO | MB_ICONQUESTION) == IDYES)
+            {
+                std::wstring error;
+                if (!m_store.ResetStock(error)) AfxMessageBox(error.c_str(), MB_ICONERROR);
+                else AfxMessageBox(L"전체 재고를 초기화했습니다.", MB_ICONINFORMATION);
+            }
+            return TRUE;
+        }
+        return CDialogEx::OnCommand(wParam, lParam);
+    }
+
     BOOL OnNotify(WPARAM wParam, LPARAM lParam, LRESULT* result) override
     {
         const auto* header = reinterpret_cast<NMHDR*>(lParam);
@@ -74,5 +89,6 @@ protected:
 
 private:
     static CString Won(std::int64_t amount) { return CString(FormatWon(amount).c_str()); }
+    ShopStore& m_store;
     std::vector<Order> m_orders;
 };

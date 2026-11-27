@@ -211,6 +211,28 @@ namespace
             Check(store.Orders().size() == 1 && store.Orders()[0].total == 78000, "other user preserved");
         }
 
+        {
+            const auto resetFolder = root / L"reset-stock";
+            {
+                ShopStore store;
+                Check(store.Open(resetFolder, error), "open reset test storage");
+                Check(store.Register(L"resetuser", password, error), "register reset user");
+                Login(store, L"resetuser");
+                Check(store.AddToCart(1, 3, error) && store.PlaceOrder(L"reset order", number, error), "order before reset");
+                Check(store.AddToCart(1, 2, error), "reservation before reset");
+                { FileBlock block(resetFolder / L"orders.txt");
+                  Check(!store.ResetStock(error) && store.FindProduct(1)->stock == 9, "failed reset preserves stock"); }
+                Check(store.ResetStock(error), "reset succeeds");
+                Check(store.FindProduct(1)->stock == 12 && store.AvailableStock(1) == 10 && store.Cart().at(1) == 2 && store.Orders().size() == 1, "reset preserves reservations and order history");
+            }
+            {
+                ShopStore store;
+                Check(store.Open(resetFolder, error), "reopen reset state");
+                Login(store, L"resetuser");
+                Check(store.FindProduct(1)->stock == 12 && store.AvailableStock(1) == 10 && store.Cart().at(1) == 2 && store.Orders().size() == 1, "reset and reservations survive restart");
+            }
+        }
+
         const auto originalOrders = ReadAll(folder / L"orders.txt");
         const auto originalMembers = ReadAll(folder / L"members.txt");
         // 이전 버전에서 허용했던 초과 장바구니는 지우지 않고, 수량 조정으로 복구합니다.

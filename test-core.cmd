@@ -7,7 +7,7 @@ if not exist "%VSWHERE%" (
     exit /b 1
 )
 if not exist "test-output\core" mkdir "test-output\core"
-"%VSWHERE%" -latest -version "[17.0,18.0)" -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath > "test-output\core\vs-location.txt"
+"%VSWHERE%" -latest -version "[17.0,19.0)" -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath > "test-output\core\vs-location.txt"
 for /f "usebackq tokens=*" %%I in ("test-output\core\vs-location.txt") do set "SHOP_VS=%%I"
 if not defined SHOP_VS (
     echo Install the Desktop development with C++ workload first.

@@ -49,6 +49,8 @@ private:
     CListBox m_cart;
     CEdit m_quantity;
     CSpinButtonCtrl m_spin;
+    CEdit m_cartQuantity;
+    CSpinButtonCtrl m_cartSpin;
     CFont m_font;
     CFont m_boldFont;
     CFont m_smallFont;
@@ -66,7 +68,8 @@ private:
     void RefreshStock();
     void RefreshCart(int selectedProductId = 0);
     void UpdateStatus();
-    bool ReadQuantity(int& quantity, bool notify = true);
+    bool ReadQuantity(int& quantity, bool notify = true, bool cart = false);
+    void SetCartQuantityInput(int quantity);
     void SetQuantity(int quantity);
     int SelectedProductId() const;
     int SelectedCartProductId() const;

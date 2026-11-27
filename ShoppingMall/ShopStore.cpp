@@ -169,6 +169,15 @@ bool ShopStore::RemoveFromCart(int productId, std::wstring& error)
     next.carts[m_currentUser].erase(productId);
     return CommitShopping(std::move(next), error);
 }
+bool ShopStore::ResetStock(std::wstring& error)
+{
+    if (!RequireLogin(error)) return false;
+    const ShopStore defaults;
+    ShopState next = m_state;
+    for (auto& product : next.products)
+        if (const auto* initial = defaults.FindProduct(product.id)) product.stock = initial->stock;
+    return CommitShopping(std::move(next), error);
+}
 bool ShopStore::PlaceOrder(const std::wstring& createdAt, int& orderId, std::wstring& error)
 {
     orderId = 0;

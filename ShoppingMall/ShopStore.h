@@ -53,6 +53,7 @@ public:
     bool AddToCart(int productId, int quantity, std::wstring& error);
     bool SetCartQuantity(int productId, int quantity, std::wstring& error);
     bool RemoveFromCart(int productId, std::wstring& error);
+    bool ResetStock(std::wstring& error);
     bool PlaceOrder(const std::wstring& createdAt, int& orderId, std::wstring& error);
 private:
     ShopState m_state;

@@ -4,10 +4,10 @@ cd /d "%~dp0"
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 if not exist "%VSWHERE%" exit /b 1
 if not exist "test-output\ui" mkdir "test-output\ui"
-"%VSWHERE%" -latest -version "[17.0,18.0)" -products * -requires Microsoft.VisualStudio.Component.VC.ATLMFC -property installationPath > "test-output\ui\vs-location.txt"
+"%VSWHERE%" -latest -version "[17.0,19.0)" -products * -requires Microsoft.VisualStudio.Component.VC.ATLMFC -property installationPath > "test-output\ui\vs-location.txt"
 for /f "usebackq tokens=*" %%I in ("test-output\ui\vs-location.txt") do set "SHOP_VS=%%I"
 if not defined SHOP_VS (
-    echo Install Visual Studio 2022 C++ and MFC first.
+    echo Install Visual Studio C++ and MFC first.
     exit /b 1
 )
 call "%SHOP_VS%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
