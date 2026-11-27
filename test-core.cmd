@@ -1,0 +1,26 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+if not exist "%VSWHERE%" (
+    echo Visual Studio Installer / vswhere.exe was not found.
+    exit /b 1
+)
+for /f "usebackq tokens=*" %%I in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "SHOP_VS=%%I"
+if not defined SHOP_VS (
+    echo Install the Desktop development with C++ workload first.
+    exit /b 1
+)
+call "%SHOP_VS%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+if errorlevel 1 exit /b 1
+if not exist "test-output" mkdir "test-output"
+pushd "test-output"
+cl /nologo /std:c++17 /EHsc /utf-8 /W4 /WX /MT ..\ShoppingMall\ShopStore.cpp ..\tests\ShopStoreTests.cpp /Fe:ShopStoreTests.exe
+if errorlevel 1 (
+    popd
+    exit /b 1
+)
+ShopStoreTests.exe
+set "SHOP_RESULT=%ERRORLEVEL%"
+popd
+exit /b %SHOP_RESULT%

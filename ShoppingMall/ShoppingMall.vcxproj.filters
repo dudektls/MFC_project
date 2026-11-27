@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Source Files"><UniqueIdentifier>{10F08B70-A48C-450F-A917-124749B3F31F}</UniqueIdentifier></Filter>
+    <Filter Include="Header Files"><UniqueIdentifier>{C7580936-E823-4899-A82D-4A9AC71B4515}</UniqueIdentifier></Filter>
+    <Filter Include="Resource Files"><UniqueIdentifier>{4953D1DF-CFBA-4E96-8650-0320961A23DD}</UniqueIdentifier></Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="ShoppingMall.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="ShoppingMallDlg.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="ShopStore.cpp"><Filter>Source Files</Filter></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="ShoppingMallDlg.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="ShopStore.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="resource.h"><Filter>Header Files</Filter></ClInclude>
+  </ItemGroup>
+  <ItemGroup><ResourceCompile Include="ShoppingMall.rc"><Filter>Resource Files</Filter></ResourceCompile></ItemGroup>
+  <ItemGroup><Manifest Include="app.manifest"><Filter>Resource Files</Filter></Manifest></ItemGroup>
+</Project>

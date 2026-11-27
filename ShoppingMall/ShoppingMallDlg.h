@@ -1,0 +1,61 @@
+#pragma once
+
+#include <afxwin.h>
+#include <afxcmn.h>
+#include <afxdialogex.h>
+#include "resource.h"
+#include "ShopStore.h"
+
+class CShoppingMallDlg : public CDialogEx
+{
+public:
+    explicit CShoppingMallDlg(CWnd* parent = nullptr);
+
+protected:
+    BOOL OnInitDialog() override;
+    void DoDataExchange(CDataExchange* dx) override;
+    BOOL PreTranslateMessage(MSG* message) override;
+    void OnOK() override; // Enter는 창을 닫지 않습니다.
+    void OnCancel() override;
+    afx_msg void OnSearch();
+    afx_msg void OnLogin();
+    afx_msg void OnAddToCart();
+    afx_msg void OnRemoveFromCart();
+    afx_msg void OnChangeQuantity();
+    afx_msg void OnCartSelection();
+    afx_msg void OnOrder();
+    afx_msg void OnHistory();
+    afx_msg void OnExit();
+    afx_msg void OnClose();
+    afx_msg void OnSize(UINT type, int cx, int cy);
+    afx_msg void OnGetMinMaxInfo(MINMAXINFO* info);
+    afx_msg void OnPaint();
+    afx_msg HBRUSH OnCtlColor(CDC* dc, CWnd* window, UINT type);
+    DECLARE_MESSAGE_MAP()
+
+private:
+    ShopStore m_store;
+    CComboBox m_category;
+    CEdit m_search;
+    CListCtrl m_products;
+    CListBox m_cart;
+    CEdit m_quantity;
+    CSpinButtonCtrl m_spin;
+    CFont m_font;
+    CFont m_boldFont;
+    CFont m_smallFont;
+    CImageList m_rowHeight;
+    CBrush m_whiteBrush;
+    CBrush m_headerBrush;
+    bool m_ready = false;
+    int m_dpi = 96;
+
+    void Layout(int cx, int cy);
+    void RefreshProducts();
+    void RefreshCart(int selectedProductId = 0);
+    void UpdateStatus();
+    bool ReadQuantity(int& quantity);
+    int SelectedProductId() const;
+    int SelectedCartProductId() const;
+    bool EnsureLogin();
+};
