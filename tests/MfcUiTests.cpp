@@ -78,6 +78,23 @@ class ShopUiTests
         shop.m_products.SetItemState(-1, 0, LVIS_SELECTED | LVIS_FOCUSED);
         shop.m_products.SetItemState(row, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
     }
+    static void SpinnerLayout(CShoppingMallDlg& shop)
+    {
+        CRect edit, spin, overlap;
+        shop.m_quantity.GetWindowRect(&edit);
+        shop.m_spin.GetWindowRect(&spin);
+        Check(!overlap.IntersectRect(&edit, &spin) && spin.Width() > 0 && spin.Height() > 0,
+            "quantity editor cannot cover spinner");
+    }
+    static void PressSpin(CShoppingMallDlg& shop, bool increase)
+    {
+        CRect client;
+        shop.m_spin.GetClientRect(&client);
+        const LPARAM point = MAKELPARAM(client.Width() / 2,
+            increase ? client.Height() / 4 : client.Height() * 3 / 4);
+        shop.m_spin.SendMessage(WM_LBUTTONDOWN, MK_LBUTTON, point);
+        shop.m_spin.SendMessage(WM_LBUTTONUP, 0, point);
+    }
     static void History(CShoppingMallDlg& shop, const CString& total, const CString& product)
     {
         COrdersDlg history(shop.m_store.Orders(), &shop);
@@ -98,6 +115,7 @@ public:
             Check(shop.Create(IDD_SHOP_DIALOG) != FALSE, "create main dialog");
             shop.ShowWindow(SW_HIDE);
             Check(Text(shop, IDC_TOTAL) == L"합계: 0원" && shop.m_products.GetItemCount() == 3, "fresh UI state");
+            SpinnerLayout(shop);
             RegisterScenario alice(shop.m_store, &shop, L"alice");
             Check(alice.DoModal() == IDOK, "registration dialog success");
             Sync(shop);
@@ -110,6 +128,10 @@ public:
             Check(shop.m_store.Cart().at(1) == 2 && Text(shop, IDC_TOTAL) == L"합계: 118,000원", "edit instant total");
             shop.m_spin.SetPos32(3);
             Check(shop.m_store.Cart().at(1) == 3 && Text(shop, IDC_TOTAL) == L"합계: 177,000원", "spin instant total");
+            PressSpin(shop, true);
+            Check(shop.m_store.Cart().at(1) == 4 && Text(shop, IDC_TOTAL) == L"합계: 236,000원", "upper arrow mouse click increases quantity");
+            PressSpin(shop, false);
+            Check(shop.m_store.Cart().at(1) == 3 && Text(shop, IDC_TOTAL) == L"합계: 177,000원", "lower arrow mouse click decreases quantity");
             shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"99");
             Check(shop.m_store.Cart().at(1) == 3 && Text(shop, IDC_STATUS).Find(L"재고") >= 0, "stock validation UI");
             Click(shop, IDC_ORDER_BUTTON);
@@ -180,7 +202,7 @@ public:
             shop.SetWindowPos(nullptr, 0, 0, 920, 600, SWP_NOMOVE | SWP_NOZORDER);
             CRect client;
             shop.GetClientRect(&client);
-            for (const int id : {IDC_ORDER_BUTTON, IDC_EXIT_BUTTON, IDC_QUANTITY_EDIT})
+            for (const int id : {IDC_ORDER_BUTTON, IDC_EXIT_BUTTON, IDC_QUANTITY_EDIT, IDC_QUANTITY_SPIN})
             {
                 CRect control;
                 shop.GetDlgItem(id)->GetWindowRect(&control);
@@ -188,6 +210,7 @@ public:
                 Check(control.left >= 0 && control.top >= 0 && control.right <= client.right && control.bottom <= client.bottom,
                     "resized controls remain inside client area");
             }
+            SpinnerLayout(shop);
         }
         {
             TestWindow restored(folder);

@@ -153,8 +153,11 @@ void CShoppingMallDlg::Layout(int cx, int cy)
     move(IDC_REMOVE_BUTTON, 844, 500, 130, 28);
     move(IDC_CHANGE_BUTTON, 984, 500, 134, 28);
     move(IDC_QUANTITY_LABEL, 365, 548, 61, 46);
-    move(IDC_QUANTITY_EDIT, 428, 548, 115, 46);
-    move(IDC_QUANTITY_SPIN, 517, 549, 25, 44);
+    // 입력칸 안에 겹쳐 두면 편집 컨트롤의 다시 그리기가 화살표를 가립니다.
+    // buddy는 값만 연결하고 위치/크기는 서로 겹치지 않게 직접 배치합니다.
+    move(IDC_QUANTITY_EDIT, 428, 548, 76, 46);
+    move(IDC_QUANTITY_SPIN, 508, 548, 44, 46);
+    m_spin.SetWindowPos(&wndTop, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     move(IDC_ADD_BUTTON, 573, 548, 241, 46);
     move(IDC_ORDER_BUTTON, 844, 548, 129, 46);
     move(IDC_HISTORY_BUTTON, 988, 548, 130, 46);
