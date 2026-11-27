@@ -24,7 +24,6 @@
 #define IDC_CHANGE_BUTTON      1017
 #define IDC_STATUS             1018
 #define IDC_REGISTER_BUTTON    1019
-#define IDC_DATA_BUTTON        1020
 #define IDC_LOGIN_ID           1100
 #define IDC_LOGIN_PASSWORD     1101
 #define IDC_PASSWORD_CONFIRM   1102

@@ -2,7 +2,6 @@
 #include "MembershipDlg.h"
 #include "OrdersDlg.h"
 #include <shlobj.h>
-#include <shellapi.h>
 
 #include <algorithm>
 
@@ -18,7 +17,6 @@ BEGIN_MESSAGE_MAP(CShoppingMallDlg, CDialogEx)
     ON_CBN_SELCHANGE(IDC_CATEGORY, &CShoppingMallDlg::OnSearch)
     ON_BN_CLICKED(IDC_LOGIN_BUTTON, &CShoppingMallDlg::OnLogin)
     ON_BN_CLICKED(IDC_REGISTER_BUTTON, &CShoppingMallDlg::OnRegister)
-    ON_BN_CLICKED(IDC_DATA_BUTTON, &CShoppingMallDlg::OnDataFolder)
     ON_EN_CHANGE(IDC_QUANTITY_EDIT, &CShoppingMallDlg::OnQuantityEdited)
     ON_NOTIFY(LVN_ITEMCHANGED, IDC_PRODUCT_LIST, &CShoppingMallDlg::OnProductSelection)
     ON_NOTIFY(NM_CLICK, IDC_PRODUCT_LIST, &CShoppingMallDlg::OnProductClicked)
@@ -162,8 +160,7 @@ void CShoppingMallDlg::Layout(int cx, int cy)
     move(IDC_HISTORY_BUTTON, 988, 548, 130, 46);
     move(IDC_EXIT_BUTTON, 972, 610, 146, 43);
     move(IDC_REGISTER_BUTTON, 30, 548, 170, 46);
-    move(IDC_DATA_BUTTON, 30, 610, 145, 43);
-    move(IDC_STATUS, 190, 610, 760, 43);
+    move(IDC_STATUS, 30, 610, 920, 43);
     CRect listClient;
     m_products.GetClientRect(&listClient);
     const int width = listClient.Width() - GetSystemMetrics(SM_CXVSCROLL) - 4;
@@ -310,12 +307,6 @@ void CShoppingMallDlg::OnRegister()
         SetQuantity(1);
         UpdateStatus();
     }
-}
-
-void CShoppingMallDlg::OnDataFolder()
-{
-    if (reinterpret_cast<INT_PTR>(ShellExecuteW(GetSafeHwnd(), L"open", m_dataDirectory.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
-        AfxMessageBox(L"저장 폴더를 열 수 없습니다.", MB_ICONWARNING);
 }
 
 bool CShoppingMallDlg::EnsureLogin()

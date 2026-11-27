@@ -23,7 +23,6 @@ protected:
     afx_msg void OnSearch();
     afx_msg void OnLogin();
     afx_msg void OnRegister();
-    afx_msg void OnDataFolder();
     afx_msg void OnQuantityEdited();
     afx_msg void OnProductSelection(NMHDR* header, LRESULT* result);
     afx_msg void OnProductClicked(NMHDR* header, LRESULT* result);
