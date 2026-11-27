@@ -41,6 +41,8 @@ public:
     const std::map<int, int>& Cart() const;
     std::vector<Order> Orders() const;
     const Product* FindProduct(int id) const;
+    // 다른 회원을 포함한 모든 장바구니의 예약 수량을 제외한 남은 재고입니다.
+    int AvailableStock(int productId) const;
     std::vector<int> Search(int category, const std::wstring& keyword) const;
     std::int64_t CartTotal() const;
     bool IsLoggedIn() const { return !m_currentUser.empty(); }
@@ -58,5 +60,6 @@ private:
     std::unique_ptr<FileStorage> m_storage;
     bool RequireLogin(std::wstring& error) const;
     bool CommitShopping(ShopState&& next, std::wstring& error);
+    int ReservedQuantity(int productId, const std::wstring& excludedUser = {}) const;
 };
 std::wstring FormatWon(std::int64_t amount);

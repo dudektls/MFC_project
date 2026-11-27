@@ -78,39 +78,50 @@ namespace
         Check(!store.AddToCart(1, -1, error), "negative quantity rejected");
         Check(!store.AddToCart(1, 1000, error), "quantity bound");
         Check(store.AddToCart(1, 10, error), "add ten");
+        Check(store.AvailableStock(1) == 2, "cart immediately reserves remaining stock");
         Check(!store.AddToCart(1, 3, error) && store.Cart().at(1) == 10, "cumulative stock guard");
         Check(store.AddToCart(1, 2, error) && store.Cart().at(1) == 12, "exact stock accepted");
+        Check(store.AvailableStock(1) == 0, "full cart reserves all stock");
         Check(!store.SetCartQuantity(1, 13, error) && store.Cart().at(1) == 12, "failed change preserves cart");
         Check(store.SetCartQuantity(1, 1, error), "replace quantity");
+        Check(store.AvailableStock(1) == 11, "decreasing quantity returns stock");
         Check(store.AddToCart(3, 2, error) && store.CartTotal() == 89000, "reference total");
         Check(store.SetCartQuantity(3, 3, error) && store.CartTotal() == 104000, "immediate total calculation");
+        Check(store.AvailableStock(3) == 42, "quantity edit updates remaining stock");
         Check(store.RemoveFromCart(3, error) && store.CartTotal() == 59000, "remove line");
+        Check(store.AvailableStock(3) == 45, "removal returns full stock");
         Check(store.RemoveFromCart(999, error), "unknown removal harmless");
         Check(store.AddToCart(3, 2, error), "restore reference cart");
-        Check(store.FindProduct(1)->stock == 12, "cart does not reserve stock");
+        Check(store.FindProduct(1)->stock == 12 && store.AvailableStock(1) == 11,
+            "on-hand stock and available stock tracked separately");
         store.Logout();
         Check(store.Cart().empty() && store.Orders().empty(), "logout hides data");
         Login(store, L"bob");
         Check(store.Cart().empty(), "bob cannot see alice cart");
+        Check(store.AvailableStock(1) == 11, "reservation survives logout and applies to other users");
         Check(!store.PlaceOrder(L"now", orderId, error), "empty order rejected");
-        Check(store.AddToCart(1, 12, error), "bob full stock cart");
+        Check(!store.AddToCart(1, 12, error), "another user cannot take reserved stock");
+        Check(store.AddToCart(1, 11, error), "bob can reserve all remaining stock");
         store.Logout();
         Login(store, L"alice");
         Check(store.CartTotal() == 89000, "alice cart restored after account switch");
         Check(!store.PlaceOrder(L"", orderId, error), "empty timestamp rejected");
         Check(store.PlaceOrder(L"2026-11-27 12:00:00", orderId, error) && orderId == 1, "alice order");
+        Check(store.AvailableStock(1) == 0 && store.AvailableStock(3) == 43,
+            "checkout does not deduct reserved stock twice");
         Check(store.Cart().empty() && store.FindProduct(1)->stock == 11 && store.FindProduct(3)->stock == 43,
             "order clears own cart and deducts stock");
         Check(store.Orders().size() == 1 && store.Orders()[0].customer == L"alice" && store.Orders()[0].total == 89000,
             "correct order owner and total");
         store.Logout();
         Login(store, L"bob");
-        Check(store.Orders().empty() && store.Cart().at(1) == 12, "bob data isolation");
-        Check(!store.PlaceOrder(L"now", orderId, error) && orderId == 0 && store.FindProduct(1)->stock == 11,
-            "stale cart blocked without mutation");
-        Check(store.SetCartQuantity(1, 11, error), "reduce stale cart");
+        Check(store.Orders().empty() && store.Cart().at(1) == 11, "bob data isolation");
+        Check(!store.AddToCart(1, 1, error) && store.Cart().at(1) == 11 && store.FindProduct(1)->stock == 11,
+            "additional reservation cannot oversell");
+        Check(store.SetCartQuantity(1, 11, error), "own reserved quantity remains valid at zero available");
         Check(store.PlaceOrder(L"now", orderId, error) && orderId == 2, "globally unique order number");
         Check(store.FindProduct(1)->stock == 0 && !store.AddToCart(1, 1, error), "sold out guard");
+        Check(store.AvailableStock(1) == 0, "sold out available quantity is zero");
         Check(store.Orders().size() == 1 && store.Orders()[0].customer == L"bob", "bob sees only own order");
         Login(store, L"alice");
         Check(store.Orders().size() == 1 && store.Orders()[0].total == 89000 && store.Orders()[0].lines[0].quantity == 1,
@@ -143,6 +154,7 @@ namespace
             Check(store.AddToCart(3, 1, error), "alice remaining cart");
             Login(store, L"bob");
             Check(store.AddToCart(2, 2, error), "persist bob cart");
+            Check(store.AvailableStock(2) == 28 && store.AvailableStock(3) == 42, "reservation snapshot before restart");
         }
         {
             ShopStore store;
@@ -155,6 +167,7 @@ namespace
                 "order survives restart");
             Check(orders[0].lines[0].name == L"무선 이어폰" && orders[0].lines[1].name == L"텀블러", "UTF8 product names");
             Check(store.FindProduct(1)->stock == 11 && store.FindProduct(3)->stock == 43, "stock survives restart");
+            Check(store.AvailableStock(2) == 28 && store.AvailableStock(3) == 42, "reservations survive restart");
             Login(store, L"bob");
             Check(store.CartTotal() == 78000 && store.Orders().empty(), "account isolation after restart");
             Check(store.PlaceOrder(L"second", number, error) && number == 2, "order sequence survives restart");
@@ -178,6 +191,7 @@ namespace
                 Check(!store.SetCartQuantity(3, 2, error) && store.Cart().at(3) == 1, "failed quantity save rolls back");
                 Check(!store.RemoveFromCart(3, error) && store.Cart().at(3) == 1, "failed removal rolls back");
                 Check(!store.PlaceOrder(L"third", number, error) && number == 0, "failed order save reported");
+                Check(store.AvailableStock(3) == 42, "failed writes preserve reservation count");
                 Check(store.FindProduct(3)->stock == 43 && store.Orders().size() == 1 && store.CartTotal() == beforeTotal,
                     "failed checkout keeps stock order and cart consistent");
             }
@@ -185,6 +199,7 @@ namespace
             Check(!store.PlaceOrder(std::wstring(1, static_cast<wchar_t>(0xD800)), number, error), "invalid Unicode save rejected safely");
             Check(store.FindProduct(3)->stock == 43, "invalid Unicode cannot mutate stock");
             Check(store.PlaceOrder(L"third", number, error) && number == 3, "successful retry keeps next order id");
+            Check(store.AvailableStock(3) == 42, "successful checkout keeps available stock stable");
         }
         {
             ShopStore store;
@@ -198,6 +213,28 @@ namespace
 
         const auto originalOrders = ReadAll(folder / L"orders.txt");
         const auto originalMembers = ReadAll(folder / L"members.txt");
+        // 이전 버전에서 허용했던 초과 장바구니는 지우지 않고, 수량 조정으로 복구합니다.
+        const auto legacy = root / L"legacy-carts";
+        std::filesystem::create_directories(legacy);
+        auto legacyOrders = originalOrders;
+        const std::string emptyAlice = "CART \"alice\" 0", emptyBob = "CART \"bob\" 0";
+        legacyOrders.replace(legacyOrders.find(emptyAlice), emptyAlice.size(), "CART \"alice\" 1 1 12");
+        legacyOrders.replace(legacyOrders.find(emptyBob), emptyBob.size(), "CART \"bob\" 1 1 2");
+        Write(legacy / L"members.txt", originalMembers);
+        Write(legacy / L"orders.txt", legacyOrders);
+        {
+            ShopStore old;
+            Check(old.Open(legacy, error), "legacy cart file loads without data loss");
+            Login(old, L"alice");
+            Check(old.Cart().at(1) == 12 && old.AvailableStock(1) == 0, "legacy over-reservation never displays negative stock");
+            Check(!old.PlaceOrder(L"legacy", number, error), "legacy over-reserved checkout rejected");
+            Check(old.SetCartQuantity(1, 9, error), "legacy cart can be reduced to remaining allowance");
+            Check(old.PlaceOrder(L"legacy", number, error) && old.FindProduct(1)->stock == 2 && old.AvailableStock(1) == 0,
+                "legacy repair respects other user reservation");
+            Login(old, L"bob");
+            Check(old.PlaceOrder(L"legacy-bob", number, error) && old.FindProduct(1)->stock == 0,
+                "other reserved cart can still checkout");
+        }
         const auto malformed = [&](const std::wstring& name, const std::string& orders, const std::string& members)
         {
             const auto directory = root / name;

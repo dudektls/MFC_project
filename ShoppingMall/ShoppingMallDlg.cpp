@@ -108,7 +108,7 @@ BOOL CShoppingMallDlg::OnInitDialog()
     m_products.SetTextBkColor(RGB(255, 255, 255));
     m_products.InsertColumn(0, L"상품명", LVCFMT_LEFT, 350);
     m_products.InsertColumn(1, L"가격", LVCFMT_CENTER, 180);
-    m_products.InsertColumn(2, L"재고", LVCFMT_CENTER, 170);
+    m_products.InsertColumn(2, L"남은 재고", LVCFMT_CENTER, 170);
     m_products.GetHeaderCtrl()->SetFont(&m_boldFont);
     m_rowHeight.Create(1, MulDiv(46, m_dpi, 96), ILC_COLOR32, 1, 1);
     m_products.SetImageList(&m_rowHeight, LVSIL_SMALL);
@@ -194,7 +194,7 @@ void CShoppingMallDlg::RefreshProducts()
         m_products.SetItemData(row, static_cast<DWORD_PTR>(product->id));
         m_products.SetItemText(row, 1, Won(product->price));
         CString stock;
-        stock.Format(L"%d", product->stock);
+        stock.Format(L"%d", m_store.AvailableStock(id));
         m_products.SetItemText(row, 2, stock);
         if (id == previous)
             selection = row;
@@ -204,6 +204,17 @@ void CShoppingMallDlg::RefreshProducts()
     m_products.SetRedraw(TRUE);
     m_refreshingProducts = false;
     m_products.Invalidate();
+}
+
+void CShoppingMallDlg::RefreshStock()
+{
+    // 목록을 다시 만들지 않아 수량 입력 중에도 선택/포커스가 유지됩니다.
+    for (int row = 0; row < m_products.GetItemCount(); ++row)
+    {
+        CString stock;
+        stock.Format(L"%d", m_store.AvailableStock(static_cast<int>(m_products.GetItemData(row))));
+        m_products.SetItemText(row, 2, stock);
+    }
 }
 
 void CShoppingMallDlg::RefreshCart(int selectedProductId)
@@ -229,6 +240,7 @@ void CShoppingMallDlg::RefreshCart(int selectedProductId)
     const bool selected = m_cart.GetCurSel() != LB_ERR;
     GetDlgItem(IDC_REMOVE_BUTTON)->EnableWindow(selected);
     GetDlgItem(IDC_CHANGE_BUTTON)->EnableWindow(selected);
+    RefreshStock();
 }
 
 void CShoppingMallDlg::UpdateStatus()
@@ -236,7 +248,7 @@ void CShoppingMallDlg::UpdateStatus()
     SetDlgItemText(IDC_LOGIN_BUTTON, m_store.IsLoggedIn() ? L"로그아웃" : L"로그인");
     GetDlgItem(IDC_REGISTER_BUTTON)->EnableWindow(!m_store.IsLoggedIn());
     const std::wstring message = m_store.IsLoggedIn()
-        ? m_store.CurrentUser() + L"님 · 자동 저장 · 장바구니 선택 후 수량을 바꾸면 즉시 적용"
+        ? m_store.CurrentUser() + L"님 · 자동 저장 · 담기/수량 변경 시 남은 재고와 합계 즉시 적용"
         : L"회원가입 후 로그인하세요 · 회원정보와 구매 이력은 파일로 자동 저장";
     SetDlgItemText(IDC_STATUS, message.c_str());
     SetDlgItemText(IDC_TITLE, m_store.IsLoggedIn()

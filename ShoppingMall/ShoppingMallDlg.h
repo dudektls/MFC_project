@@ -63,6 +63,7 @@ private:
 
     void Layout(int cx, int cy);
     void RefreshProducts();
+    void RefreshStock();
     void RefreshCart(int selectedProductId = 0);
     void UpdateStatus();
     bool ReadQuantity(int& quantity, bool notify = true);

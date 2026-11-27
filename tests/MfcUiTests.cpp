@@ -124,24 +124,30 @@ public:
             Select(shop, 0);
             Click(shop, IDC_ADD_BUTTON);
             Check(shop.m_store.CartTotal() == 59000 && Text(shop, IDC_TOTAL) == L"합계: 59,000원", "add button binding");
+            Check(shop.m_products.GetItemText(0, 2) == L"11", "adding to cart immediately lowers displayed stock");
             shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"2");
             Check(shop.m_store.Cart().at(1) == 2 && Text(shop, IDC_TOTAL) == L"합계: 118,000원", "edit instant total");
+            Check(shop.m_products.GetItemText(0, 2) == L"10", "quantity edit immediately lowers displayed stock");
             shop.m_spin.SetPos32(3);
             Check(shop.m_store.Cart().at(1) == 3 && Text(shop, IDC_TOTAL) == L"합계: 177,000원", "spin instant total");
+            Check(shop.m_products.GetItemText(0, 2) == L"9", "spinner immediately updates displayed stock");
             PressSpin(shop, true);
             Check(shop.m_store.Cart().at(1) == 4 && Text(shop, IDC_TOTAL) == L"합계: 236,000원", "upper arrow mouse click increases quantity");
             PressSpin(shop, false);
             Check(shop.m_store.Cart().at(1) == 3 && Text(shop, IDC_TOTAL) == L"합계: 177,000원", "lower arrow mouse click decreases quantity");
+            Check(shop.m_products.GetItemText(0, 2) == L"9", "decreasing quantity returns displayed stock");
             shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"1");
             for (int expected = 2; expected <= 6; ++expected)
             {
                 PressSpin(shop, true);
-                Check(shop.m_store.Cart().at(1) == expected, "consecutive upper clicks increase exactly one");
+                Check(shop.m_store.Cart().at(1) == expected && shop.m_products.GetItemText(0, 2) == std::to_wstring(12 - expected).c_str(),
+                    "consecutive upper clicks update quantity and stock by one");
             }
             for (int expected = 5; expected >= 1; --expected)
             {
                 PressSpin(shop, false);
-                Check(shop.m_store.Cart().at(1) == expected, "consecutive lower clicks decrease exactly one");
+                Check(shop.m_store.Cart().at(1) == expected && shop.m_products.GetItemText(0, 2) == std::to_wstring(12 - expected).c_str(),
+                    "consecutive lower clicks return stock by one");
             }
             PressSpin(shop, false);
             Check(shop.m_store.Cart().at(1) == 1, "spinner cannot decrease below one");
@@ -161,6 +167,7 @@ public:
             shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"3");
             shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"99");
             Check(shop.m_store.Cart().at(1) == 3 && Text(shop, IDC_STATUS).Find(L"재고") >= 0, "stock validation UI");
+            Check(shop.m_products.GetItemText(0, 2) == L"9", "invalid edit preserves displayed stock");
             Click(shop, IDC_ORDER_BUTTON);
             Check(shop.m_store.Orders().empty(), "invalid quantity blocks order");
             shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"0");
@@ -175,20 +182,26 @@ public:
             Select(shop, 2);
             Click(shop, IDC_ADD_BUTTON);
             Check(shop.m_store.CartTotal() == 133000, "multi item cart");
+            Check(shop.m_products.GetItemText(0, 2) == L"10" && shop.m_products.GetItemText(2, 2) == L"44",
+                "each cart item reserves its own stock");
             questionAnswer = IDNO;
             Click(shop, IDC_ORDER_BUTTON);
             Check(shop.m_store.Orders().empty() && shop.m_store.CartTotal() == 133000 && shop.m_store.FindProduct(1)->stock == 12,
                 "cancel checkout preserves state");
+            Check(shop.m_products.GetItemText(0, 2) == L"10" && shop.m_products.GetItemText(2, 2) == L"44",
+                "cancel order keeps cart reservation");
             questionAnswer = IDYES;
             Click(shop, IDC_ORDER_BUTTON);
             Check(shop.m_store.Orders().size() == 1 && shop.m_store.Orders()[0].total == 133000, "confirm checkout UI");
             Check(shop.m_store.Cart().empty() && Text(shop, IDC_TOTAL) == L"합계: 0원", "checkout cart refresh");
             Check(shop.m_store.FindProduct(1)->stock == 10 && shop.m_products.GetItemText(0, 2) == L"10", "checkout stock refresh");
+            Check(shop.m_products.GetItemText(2, 2) == L"44", "checkout does not deduct displayed stock twice");
             History(shop, L"133,000원", L"무선 이어폰");
             Select(shop, 1);
             shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"2");
             Click(shop, IDC_ADD_BUTTON);
             Check(shop.m_store.CartTotal() == 78000, "alice remaining cart");
+            Check(shop.m_products.GetItemText(1, 2) == L"28", "new cart after checkout reserves stock");
             Click(shop, IDC_LOGIN_BUTTON);
             Check(Text(shop, IDC_TOTAL) == L"합계: 0원" && shop.m_cart.GetCount() == 0, "logout hides cart UI");
             RegisterScenario duplicate(shop.m_store, &shop, L"ALICE");
@@ -199,10 +212,12 @@ public:
             Check(bob.DoModal() == IDOK, "second signup UI");
             Sync(shop);
             Check(shop.m_cart.GetCount() == 0 && shop.m_store.Orders().empty(), "user isolation UI");
+            Check(shop.m_products.GetItemText(1, 2) == L"28", "other member sees shared available stock");
             Select(shop, 1);
             Click(shop, IDC_ADD_BUTTON);
             Click(shop, IDC_ORDER_BUTTON);
             Check(shop.m_store.Orders().size() == 1 && shop.m_store.Orders()[0].id == 2, "second user checkout");
+            Check(shop.m_products.GetItemText(1, 2) == L"27", "other member purchase preserves first member reservation");
             History(shop, L"39,000원", L"후드 티셔츠");
             Click(shop, IDC_LOGIN_BUTTON);
             LoginScenario wrong(shop.m_store, &shop, L"alice", L"wrongpassword");
@@ -248,12 +263,13 @@ public:
             Check(login.DoModal() == IDOK, "login after restart");
             Sync(restored);
             Check(Text(restored, IDC_TOTAL) == L"합계: 78,000원", "cart restored after restart UI");
-            Check(restored.m_products.GetItemText(0, 2) == L"10" && restored.m_products.GetItemText(1, 2) == L"29", "stock restored UI");
+            Check(restored.m_products.GetItemText(0, 2) == L"10" && restored.m_products.GetItemText(1, 2) == L"27", "reserved stock restored UI");
             History(restored, L"133,000원", L"텀블러");
             restored.m_cart.SetCurSel(0);
             restored.OnCartSelection();
             Click(restored, IDC_REMOVE_BUTTON);
             Check(restored.m_cart.GetCount() == 0 && Text(restored, IDC_TOTAL) == L"합계: 0원", "remove button UI");
+            Check(restored.m_products.GetItemText(1, 2) == L"29", "removal immediately returns reserved stock");
             Select(restored, 2);
             Click(restored, IDC_ADD_BUTTON);
             Click(restored, IDC_ORDER_BUTTON);

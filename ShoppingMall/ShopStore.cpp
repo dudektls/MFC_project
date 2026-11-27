@@ -58,6 +58,22 @@ const Product* ShopStore::FindProduct(int id) const
         if (product.id == id) return &product;
     return nullptr;
 }
+int ShopStore::ReservedQuantity(int productId, const std::wstring& excludedUser) const
+{
+    int reserved = 0;
+    for (const auto& cart : m_state.carts)
+    {
+        if (cart.first == excludedUser) continue;
+        const auto line = cart.second.find(productId);
+        if (line != cart.second.end()) reserved += line->second;
+    }
+    return reserved;
+}
+int ShopStore::AvailableStock(int productId) const
+{
+    const auto* product = FindProduct(productId);
+    return product ? (std::max)(0, product->stock - ReservedQuantity(productId)) : 0;
+}
 std::vector<int> ShopStore::Search(int category, const std::wstring& keyword) const
 {
     std::vector<int> result;
@@ -127,7 +143,8 @@ bool ShopStore::SetCartQuantity(int productId, int quantity, std::wstring& error
     const auto* product = FindProduct(productId);
     if (!product) error = L"상품을 찾을 수 없습니다.";
     else if (quantity < 1 || quantity > 999) error = L"수량은 1~999 사이의 정수로 입력하세요.";
-    else if (quantity > product->stock) error = L"재고가 부족합니다. 수량은 남은 재고를 초과할 수 없습니다.";
+    else if (quantity > (std::max)(0, product->stock - ReservedQuantity(productId, m_currentUser)))
+        error = L"남은 재고가 부족합니다. 다른 회원의 장바구니에 확보된 수량도 반영됩니다.";
     else
     {
         ShopState next = m_state;
@@ -165,7 +182,8 @@ bool ShopStore::PlaceOrder(const std::wstring& createdAt, int& orderId, std::wst
     for (const auto& entry : Cart())
     {
         const auto* product = FindProduct(entry.first);
-        if (!product || entry.second < 1 || entry.second > product->stock)
+        if (!product || entry.second < 1 ||
+            entry.second > (std::max)(0, product->stock - ReservedQuantity(entry.first, m_currentUser)))
         { error = L"재고가 부족한 상품이 있습니다. 수량을 줄이거나 삭제하세요."; return false; }
         order.lines.push_back({product->id, product->name, product->price, entry.second});
         order.total += product->price * entry.second;
@@ -178,6 +196,7 @@ bool ShopStore::PlaceOrder(const std::wstring& createdAt, int& orderId, std::wst
         if (entry != Cart().end()) product.stock -= entry->second;
     }
     next.carts[m_currentUser].clear();
+    // 장바구니 예약을 해제하면서 실물 재고를 차감하므로 남은 재고가 중복 차감되지 않습니다.
     ++next.nextOrderId;
     // 주문/재고/장바구니를 같은 파일에 저장한 뒤에만 메모리 상태를 교체합니다.
     if (!CommitShopping(std::move(next), error)) return false;
