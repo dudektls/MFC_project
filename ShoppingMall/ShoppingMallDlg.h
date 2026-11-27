@@ -24,6 +24,7 @@ protected:
     afx_msg void OnLogin();
     afx_msg void OnRegister();
     afx_msg void OnQuantityEdited();
+    afx_msg void OnQuantityStep(NMHDR* header, LRESULT* result);
     afx_msg void OnProductSelection(NMHDR* header, LRESULT* result);
     afx_msg void OnProductClicked(NMHDR* header, LRESULT* result);
     afx_msg void OnAddToCart();

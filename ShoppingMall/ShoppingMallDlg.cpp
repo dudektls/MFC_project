@@ -18,6 +18,7 @@ BEGIN_MESSAGE_MAP(CShoppingMallDlg, CDialogEx)
     ON_BN_CLICKED(IDC_LOGIN_BUTTON, &CShoppingMallDlg::OnLogin)
     ON_BN_CLICKED(IDC_REGISTER_BUTTON, &CShoppingMallDlg::OnRegister)
     ON_EN_CHANGE(IDC_QUANTITY_EDIT, &CShoppingMallDlg::OnQuantityEdited)
+    ON_NOTIFY(UDN_DELTAPOS, IDC_QUANTITY_SPIN, &CShoppingMallDlg::OnQuantityStep)
     ON_NOTIFY(LVN_ITEMCHANGED, IDC_PRODUCT_LIST, &CShoppingMallDlg::OnProductSelection)
     ON_NOTIFY(NM_CLICK, IDC_PRODUCT_LIST, &CShoppingMallDlg::OnProductClicked)
     ON_BN_CLICKED(IDC_ADD_BUTTON, &CShoppingMallDlg::OnAddToCart)
@@ -98,6 +99,8 @@ BOOL CShoppingMallDlg::OnInitDialog()
     m_quantity.SetLimitText(3);
     m_spin.SetBuddy(&m_quantity);
     m_spin.SetRange32(1, 999);
+    UDACCEL singleStep{0, 1};
+    m_spin.SetAccel(1, &singleStep); // 길게 눌러도 매번 1씩만 변경합니다.
     m_spin.SetPos32(1);
 
     m_products.SetExtendedStyle(LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
@@ -419,6 +422,15 @@ void CShoppingMallDlg::OnQuantityEdited()
     }
     RefreshCart(id);
     UpdateStatus();
+}
+
+void CShoppingMallDlg::OnQuantityStep(NMHDR* header, LRESULT* result)
+{
+    auto* change = reinterpret_cast<NMUPDOWN*>(header);
+    // Windows의 가속/키보드 알림도 1단위로 제한합니다.
+    // 값 적용은 기본 컨트롤에 한 번만 맡겨 중복 증가를 피합니다.
+    change->iDelta = change->iDelta > 0 ? 1 : change->iDelta < 0 ? -1 : 0;
+    *result = 0;
 }
 
 void CShoppingMallDlg::OnChangeQuantity()

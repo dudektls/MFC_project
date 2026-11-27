@@ -132,6 +132,33 @@ public:
             Check(shop.m_store.Cart().at(1) == 4 && Text(shop, IDC_TOTAL) == L"합계: 236,000원", "upper arrow mouse click increases quantity");
             PressSpin(shop, false);
             Check(shop.m_store.Cart().at(1) == 3 && Text(shop, IDC_TOTAL) == L"합계: 177,000원", "lower arrow mouse click decreases quantity");
+            shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"1");
+            for (int expected = 2; expected <= 6; ++expected)
+            {
+                PressSpin(shop, true);
+                Check(shop.m_store.Cart().at(1) == expected, "consecutive upper clicks increase exactly one");
+            }
+            for (int expected = 5; expected >= 1; --expected)
+            {
+                PressSpin(shop, false);
+                Check(shop.m_store.Cart().at(1) == expected, "consecutive lower clicks decrease exactly one");
+            }
+            PressSpin(shop, false);
+            Check(shop.m_store.Cart().at(1) == 1, "spinner cannot decrease below one");
+            // OS에서 큰 증가량을 제안해도 앱은 1만 반영하는지 실제 클릭으로 검사합니다.
+            UDACCEL accelerated{0, 2};
+            shop.m_spin.SetAccel(1, &accelerated);
+            PressSpin(shop, true);
+            Check(shop.m_store.Cart().at(1) == 2, "accelerated click is normalized to one");
+            UDACCEL singleStep{0, 1};
+            shop.m_spin.SetAccel(1, &singleStep);
+            shop.m_quantity.SendMessage(WM_KEYDOWN, VK_UP, 1);
+            shop.m_quantity.SendMessage(WM_KEYUP, VK_UP, 1);
+            Check(shop.m_store.Cart().at(1) == 3, "keyboard up increases exactly one");
+            shop.m_quantity.SendMessage(WM_KEYDOWN, VK_DOWN, 1);
+            shop.m_quantity.SendMessage(WM_KEYUP, VK_DOWN, 1);
+            Check(shop.m_store.Cart().at(1) == 2, "keyboard down decreases exactly one");
+            shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"3");
             shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"99");
             Check(shop.m_store.Cart().at(1) == 3 && Text(shop, IDC_STATUS).Find(L"재고") >= 0, "stock validation UI");
             Click(shop, IDC_ORDER_BUTTON);
