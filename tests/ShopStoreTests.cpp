@@ -1,16 +1,239 @@
 #include "../ShoppingMall/ShopStore.h"
-
+#include "../ShoppingMall/PasswordHash.h"
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 
 namespace
 {
     int checks = 0;
+    const std::wstring password = L"TestOnly!2026";
     void Check(bool condition, const char* description)
     {
         ++checks;
-        if (!condition)
-            throw std::runtime_error(description);
+        if (!condition) throw std::runtime_error(description);
+    }
+    std::string ReadAll(const std::filesystem::path& path)
+    {
+        std::ifstream input(path, std::ios::binary);
+        if (!input) throw std::runtime_error("Cannot read test file");
+        return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    }
+    void Write(const std::filesystem::path& path, const std::string& text)
+    {
+        std::ofstream output(path, std::ios::binary | std::ios::trunc);
+        output << text;
+        if (!output) throw std::runtime_error("Cannot write test file");
+    }
+    void Login(ShopStore& store, const std::wstring& id)
+    {
+        std::wstring error;
+        Check(store.Login(id, password, error), "test account login");
+        Check(error.empty(), "successful login clears error");
+    }
+    struct FileBlock
+    {
+        HANDLE handle;
+        explicit FileBlock(const std::filesystem::path& path)
+            : handle(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr))
+        { if (handle == INVALID_HANDLE_VALUE) throw std::runtime_error("Cannot block test file"); }
+        ~FileBlock() { CloseHandle(handle); }
+    };
+
+    void MemoryTests()
+    {
+        ShopStore store;
+        std::wstring error;
+        int orderId = -1;
+        Check(store.Cart().empty() && store.Orders().empty(), "guest cannot see private data");
+        Check(!store.AddToCart(1, 1, error), "guest cart changes rejected");
+        Check(!store.RemoveFromCart(1, error), "guest removal rejected");
+        Check(!store.PlaceOrder(L"now", orderId, error) && orderId == 0, "guest order rejected");
+        Check(store.Search(0, L"").size() == 3, "all products");
+        Check(store.Search(1, L"") == std::vector<int>{1}, "category filter");
+        Check(store.Search(0, L"티셔츠") == std::vector<int>{2}, "Korean search");
+        Check(store.Search(1, L"텀블러").empty(), "category and keyword intersection");
+        Check(store.Search(0, L"없는 상품").empty(), "no search results");
+        Check(FormatWon(0) == L"0원" && FormatWon(1234567890) == L"1,234,567,890원", "money formatting");
+        Check(!store.Register(L"ab", password, error), "short id rejected");
+        Check(!store.Register(L"has space", password, error), "spaces in id rejected");
+        Check(!store.Register(L"한글아이디", password, error), "unsupported id characters rejected");
+        Check(!store.Register(std::wstring(25, L'a'), password, error), "long id rejected");
+        Check(!store.Register(L"alice", L"1234", error), "short password rejected");
+        Check(!store.Register(L"alice", std::wstring(65, L'x'), error), "long password rejected");
+        Check(store.Register(L"Alice", password, error), "registration");
+        Check(!store.IsLoggedIn(), "registration does not implicitly authenticate core");
+        Check(!store.Register(L"ALICE", password, error), "case insensitive duplicate rejected");
+        Check(store.Register(L"bob", password, error), "second account");
+        Check(!store.Login(L"alice", L"wrongpass", error) && !store.IsLoggedIn(), "wrong password rejected");
+        Check(!store.Login(L"unknown", password, error), "unknown user rejected");
+        Login(store, L"ALICE");
+        Check(store.CurrentUser() == L"alice", "canonical current user");
+        Check(!store.AddToCart(999, 1, error), "unknown product rejected");
+        Check(!store.AddToCart(1, 0, error), "zero quantity rejected");
+        Check(!store.AddToCart(1, -1, error), "negative quantity rejected");
+        Check(!store.AddToCart(1, 1000, error), "quantity bound");
+        Check(store.AddToCart(1, 10, error), "add ten");
+        Check(!store.AddToCart(1, 3, error) && store.Cart().at(1) == 10, "cumulative stock guard");
+        Check(store.AddToCart(1, 2, error) && store.Cart().at(1) == 12, "exact stock accepted");
+        Check(!store.SetCartQuantity(1, 13, error) && store.Cart().at(1) == 12, "failed change preserves cart");
+        Check(store.SetCartQuantity(1, 1, error), "replace quantity");
+        Check(store.AddToCart(3, 2, error) && store.CartTotal() == 89000, "reference total");
+        Check(store.SetCartQuantity(3, 3, error) && store.CartTotal() == 104000, "immediate total calculation");
+        Check(store.RemoveFromCart(3, error) && store.CartTotal() == 59000, "remove line");
+        Check(store.RemoveFromCart(999, error), "unknown removal harmless");
+        Check(store.AddToCart(3, 2, error), "restore reference cart");
+        Check(store.FindProduct(1)->stock == 12, "cart does not reserve stock");
+        store.Logout();
+        Check(store.Cart().empty() && store.Orders().empty(), "logout hides data");
+        Login(store, L"bob");
+        Check(store.Cart().empty(), "bob cannot see alice cart");
+        Check(!store.PlaceOrder(L"now", orderId, error), "empty order rejected");
+        Check(store.AddToCart(1, 12, error), "bob full stock cart");
+        store.Logout();
+        Login(store, L"alice");
+        Check(store.CartTotal() == 89000, "alice cart restored after account switch");
+        Check(!store.PlaceOrder(L"", orderId, error), "empty timestamp rejected");
+        Check(store.PlaceOrder(L"2026-11-27 12:00:00", orderId, error) && orderId == 1, "alice order");
+        Check(store.Cart().empty() && store.FindProduct(1)->stock == 11 && store.FindProduct(3)->stock == 43,
+            "order clears own cart and deducts stock");
+        Check(store.Orders().size() == 1 && store.Orders()[0].customer == L"alice" && store.Orders()[0].total == 89000,
+            "correct order owner and total");
+        store.Logout();
+        Login(store, L"bob");
+        Check(store.Orders().empty() && store.Cart().at(1) == 12, "bob data isolation");
+        Check(!store.PlaceOrder(L"now", orderId, error) && orderId == 0 && store.FindProduct(1)->stock == 11,
+            "stale cart blocked without mutation");
+        Check(store.SetCartQuantity(1, 11, error), "reduce stale cart");
+        Check(store.PlaceOrder(L"now", orderId, error) && orderId == 2, "globally unique order number");
+        Check(store.FindProduct(1)->stock == 0 && !store.AddToCart(1, 1, error), "sold out guard");
+        Check(store.Orders().size() == 1 && store.Orders()[0].customer == L"bob", "bob sees only own order");
+        Login(store, L"alice");
+        Check(store.Orders().size() == 1 && store.Orders()[0].total == 89000 && store.Orders()[0].lines[0].quantity == 1,
+            "old receipt snapshot preserved");
+    }
+
+    void PersistenceTests(const std::filesystem::path& root)
+    {
+        const auto folder = root / L"한글 경로";
+        std::wstring error;
+        int number = 0;
+        {
+            ShopStore store;
+            Check(store.Open(folder, error), "initialize new storage");
+            Check(std::filesystem::exists(folder / L"members.txt") && std::filesystem::exists(folder / L"orders.txt"), "files created");
+            ShopStore second;
+            Check(!second.Open(folder, error), "simultaneous storage access rejected");
+            Check(store.Register(L"alice", password, error), "persist alice");
+            Check(store.Register(L"bob", password, error), "persist bob");
+            const auto members = ReadAll(folder / L"members.txt");
+            Check(members.find("TestOnly!2026") == std::string::npos, "no plaintext passwords");
+            std::istringstream parser(members);
+            std::string header, tag, id, salt1, salt2, hash1, hash2;
+            int count = 0;
+            parser >> header >> count >> tag >> id >> salt1 >> hash1 >> tag >> id >> salt2 >> hash2;
+            Check(salt1 != salt2 && hash1 != hash2, "same password has distinct salted hashes");
+            Login(store, L"alice");
+            Check(store.AddToCart(1, 1, error) && store.AddToCart(3, 2, error), "persistent cart changes");
+            Check(store.PlaceOrder(L"2026-11-27 12:00:00", number, error) && number == 1, "persistent order");
+            Check(store.AddToCart(3, 1, error), "alice remaining cart");
+            Login(store, L"bob");
+            Check(store.AddToCart(2, 2, error), "persist bob cart");
+        }
+        {
+            ShopStore store;
+            Check(store.Open(folder, error), "reopen saved storage");
+            Check(!store.IsLoggedIn() && store.Cart().empty() && store.Orders().empty(), "session not auto restored");
+            Login(store, L"alice");
+            Check(store.CartTotal() == 15000 && store.Cart().at(3) == 1, "alice cart survives restart");
+            const auto orders = store.Orders();
+            Check(orders.size() == 1 && orders[0].total == 89000 && orders[0].createdAt == L"2026-11-27 12:00:00",
+                "order survives restart");
+            Check(orders[0].lines[0].name == L"무선 이어폰" && orders[0].lines[1].name == L"텀블러", "UTF8 product names");
+            Check(store.FindProduct(1)->stock == 11 && store.FindProduct(3)->stock == 43, "stock survives restart");
+            Login(store, L"bob");
+            Check(store.CartTotal() == 78000 && store.Orders().empty(), "account isolation after restart");
+            Check(store.PlaceOrder(L"second", number, error) && number == 2, "order sequence survives restart");
+        }
+        {
+            ShopStore store;
+            Check(store.Open(folder, error), "third process state");
+            Login(store, L"alice");
+            const auto beforeMembers = ReadAll(folder / L"members.txt");
+            {
+                FileBlock block(folder / L"members.txt");
+                Check(!store.Register(L"charlie", password, error), "failed member save reported");
+            }
+            Check(ReadAll(folder / L"members.txt") == beforeMembers, "member file preserved after save failure");
+            Check(!store.Login(L"charlie", password, error), "failed registration not committed in memory");
+            const auto beforeOrders = ReadAll(folder / L"orders.txt");
+            const auto beforeTotal = store.CartTotal();
+            {
+                FileBlock block(folder / L"orders.txt");
+                Check(!store.AddToCart(2, 1, error) && store.CartTotal() == beforeTotal, "failed add rolls back memory");
+                Check(!store.SetCartQuantity(3, 2, error) && store.Cart().at(3) == 1, "failed quantity save rolls back");
+                Check(!store.RemoveFromCart(3, error) && store.Cart().at(3) == 1, "failed removal rolls back");
+                Check(!store.PlaceOrder(L"third", number, error) && number == 0, "failed order save reported");
+                Check(store.FindProduct(3)->stock == 43 && store.Orders().size() == 1 && store.CartTotal() == beforeTotal,
+                    "failed checkout keeps stock order and cart consistent");
+            }
+            Check(ReadAll(folder / L"orders.txt") == beforeOrders, "order file preserved after save failure");
+            Check(!store.PlaceOrder(std::wstring(1, static_cast<wchar_t>(0xD800)), number, error), "invalid Unicode save rejected safely");
+            Check(store.FindProduct(3)->stock == 43, "invalid Unicode cannot mutate stock");
+            Check(store.PlaceOrder(L"third", number, error) && number == 3, "successful retry keeps next order id");
+        }
+        {
+            ShopStore store;
+            Check(store.Open(folder, error), "final reopen after failed writes");
+            Login(store, L"alice");
+            Check(store.Orders().size() == 2 && store.Cart().empty() && store.FindProduct(3)->stock == 42,
+                "retry persisted consistently");
+            Login(store, L"bob");
+            Check(store.Orders().size() == 1 && store.Orders()[0].total == 78000, "other user preserved");
+        }
+
+        const auto originalOrders = ReadAll(folder / L"orders.txt");
+        const auto originalMembers = ReadAll(folder / L"members.txt");
+        const auto malformed = [&](const std::wstring& name, const std::string& orders, const std::string& members)
+        {
+            const auto directory = root / name;
+            std::filesystem::create_directories(directory);
+            Write(directory / L"members.txt", members);
+            Write(directory / L"orders.txt", orders);
+            ShopStore store;
+            Check(!store.Open(directory, error), "malformed storage rejected");
+            Check(!error.empty(), "load error explained");
+            Check(ReadAll(directory / L"orders.txt") == orders && ReadAll(directory / L"members.txt") == members,
+                "malformed originals never overwritten");
+        };
+        malformed(L"bad-header", "INVALID\n", originalMembers);
+        malformed(L"truncated", originalOrders.substr(0, originalOrders.size() / 2), originalMembers);
+        malformed(L"trailing", originalOrders + "garbage", originalMembers);
+        malformed(L"bad-members", originalOrders, "MFC_SHOP_MEMBERS_V1\n-1\nEND\n");
+        auto invalidUtf8 = originalOrders;
+        const auto korean = invalidUtf8.find(ToUtf8(L"무선 이어폰"));
+        Check(korean != std::string::npos, "Korean fixture exists");
+        invalidUtf8[korean] = static_cast<char>(0xFF);
+        malformed(L"bad-utf8", invalidUtf8, originalMembers);
+        auto wrongTotal = originalOrders;
+        const auto totalPosition = wrongTotal.find("89000 2");
+        Check(totalPosition != std::string::npos, "receipt fixture exists");
+        wrongTotal.replace(totalPosition, 7, "89001 2");
+        malformed(L"wrong-total", wrongTotal, originalMembers);
+        auto unknownOwner = originalOrders;
+        const auto owner = unknownOwner.find("\"alice\"");
+        Check(owner != std::string::npos, "test fixture owner exists");
+        unknownOwner.replace(owner, 7, "\"ghost\"");
+        malformed(L"unknown-owner", unknownOwner, originalMembers);
+        const auto missing = root / L"missing-members";
+        std::filesystem::create_directories(missing);
+        Write(missing / L"orders.txt", originalOrders);
+        ShopStore store;
+        Check(!store.Open(missing, error) && !std::filesystem::exists(missing / L"members.txt"), "missing member file not silently recreated");
     }
 }
 
@@ -18,69 +241,18 @@ int main()
 {
     try
     {
-        ShopStore demo;
-        Check(demo.CartTotal() == 89000, "reference cart total");
-        Check(demo.Cart().at(1) == 1 && demo.Cart().at(3) == 2, "reference cart quantities");
-        Check(FormatWon(0) == L"0원", "zero money format");
-        Check(FormatWon(1234567890) == L"1,234,567,890원", "money grouping");
-        Check(demo.Search(0, L"").size() == 3, "all products");
-        Check(demo.Search(1, L"") == std::vector<int>{1}, "category filter");
-        Check(demo.Search(0, L"티셔츠") == std::vector<int>{2}, "Korean substring search");
-        Check(demo.Search(1, L"텀블러").empty(), "category and keyword intersection");
-        Check(demo.Search(0, L"없는 상품").empty(), "no search results");
-
-        std::wstring error;
-        int orderId = -1;
-        Check(!demo.PlaceOrder(L"test", orderId, error) && orderId == 0, "login required");
-        Check(demo.CartTotal() == 89000 && demo.Orders().empty() && demo.FindProduct(1)->stock == 12,
-            "failed order must not mutate state");
-        Check(!demo.Login(L"student", L"wrong"), "bad credentials rejected");
-        Check(!demo.IsLoggedIn(), "bad login does not authenticate");
-        Check(demo.Login(L"student", L"1234"), "demo login");
-        Check(demo.PlaceOrder(L"2026-11-27 10:00:00", orderId, error), "sample checkout");
-        Check(orderId == 1 && demo.Orders().size() == 1, "order numbering");
-        Check(demo.FindProduct(1)->stock == 11 && demo.FindProduct(3)->stock == 43, "stock deduction");
-        Check(demo.Cart().empty() && demo.CartTotal() == 0, "cart cleared after checkout");
-        Check(demo.Orders()[0].total == 89000 && demo.Orders()[0].lines.size() == 2, "receipt snapshot");
-        Check(demo.Orders()[0].createdAt == L"2026-11-27 10:00:00", "receipt timestamp");
-        Check(!demo.PlaceOrder(L"test", orderId, error), "empty cart rejected");
-
-        ShopStore shop(false);
-        Check(shop.Cart().empty(), "empty initial cart option");
-        Check(!shop.AddToCart(999, 1, error), "unknown product rejected");
-        Check(!shop.AddToCart(1, 0, error), "zero quantity rejected");
-        Check(!shop.AddToCart(1, -1, error), "negative quantity rejected");
-        Check(!shop.AddToCart(1, 1000, error), "excessive quantity rejected");
-        Check(shop.AddToCart(1, 10, error), "add product");
-        Check(!shop.AddToCart(1, 3, error) && shop.Cart().at(1) == 10, "cumulative stock guard");
-        Check(shop.AddToCart(1, 2, error) && shop.Cart().at(1) == 12, "exact stock allowed");
-        Check(shop.FindProduct(1)->stock == 12, "adding to cart does not deduct stock");
-        Check(!shop.SetCartQuantity(1, 13, error) && shop.Cart().at(1) == 12, "invalid edit leaves cart intact");
-        Check(shop.SetCartQuantity(1, 2, error) && shop.CartTotal() == 118000, "replace cart quantity");
-        shop.RemoveFromCart(1);
-        Check(shop.Cart().empty(), "remove cart line");
-        shop.RemoveFromCart(999);
-        Check(shop.Cart().empty(), "unknown removal is harmless");
-        Check(shop.AddToCart(1, 12, error), "add full stock");
-        Check(shop.Login(L"student", L"1234"), "login for second store");
-        Check(shop.PlaceOrder(L"first", orderId, error), "full stock checkout");
-        Check(shop.FindProduct(1)->stock == 0, "sold out stock");
-        Check(!shop.AddToCart(1, 1, error), "sold out cannot be added");
-        Check(shop.AddToCart(2, 1, error), "add next product");
-        Check(shop.PlaceOrder(L"second", orderId, error) && orderId == 2, "sequential order id");
-        Check(shop.Orders()[0].total == 708000 && shop.Orders()[0].lines[0].quantity == 12,
-            "older receipt remains unchanged");
-        shop.Logout();
-        Check(!shop.IsLoggedIn(), "logout");
-        Check(shop.AddToCart(3, 1, error), "guest cart permitted");
-        Check(!shop.PlaceOrder(L"third", orderId, error) && shop.FindProduct(3)->stock == 45,
-            "logout prevents checkout without changing stock");
-        std::cout << "PASS: " << checks << " shopping logic checks\n";
+        MemoryTests();
+        const auto root = std::filesystem::current_path() /
+            (L"store-tests-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+        PersistenceTests(root);
+        Check(FromUtf8(ToUtf8(L"한글 테스트")) == L"한글 테스트", "Unicode conversion roundtrip");
+        Check(VerifyPassword(L"한글Test!2026", "000102030405060708090a0b0c0d0e0f",
+            "4fd7c8b6aa033aab8841168754a75357f31f6f31bfcdfdff74594985cba12f9e"),
+            "PBKDF2 UTF8 independent hashlib vector");
+        std::cout << "PASS: " << checks << " shopping, account and persistence checks\n";
+        std::cout << "Fixtures kept in: " << root.filename().string() << '\n';
         return 0;
     }
     catch (const std::exception& error)
-    {
-        std::cerr << "FAIL: " << error.what() << '\n';
-        return 1;
-    }
+    { std::cerr << "FAIL: " << error.what() << '\n'; return 1; }
 }

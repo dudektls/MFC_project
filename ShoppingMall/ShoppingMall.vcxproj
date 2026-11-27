@@ -76,10 +76,17 @@
     <ClCompile Include="ShoppingMall.cpp" />
     <ClCompile Include="ShoppingMallDlg.cpp" />
     <ClCompile Include="ShopStore.cpp" />
+    <ClCompile Include="FileStorage.cpp" />
+    <ClCompile Include="PasswordHash.cpp" />
+    <ClCompile Include="MembershipDlg.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="ShoppingMallDlg.h" />
     <ClInclude Include="ShopStore.h" />
+    <ClInclude Include="FileStorage.h" />
+    <ClInclude Include="PasswordHash.h" />
+    <ClInclude Include="MembershipDlg.h" />
+    <ClInclude Include="OrdersDlg.h" />
     <ClInclude Include="resource.h" />
   </ItemGroup>
   <ItemGroup><ResourceCompile Include="ShoppingMall.rc" /></ItemGroup>

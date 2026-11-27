@@ -1,4 +1,8 @@
 #include "ShoppingMallDlg.h"
+#include "MembershipDlg.h"
+#include "OrdersDlg.h"
+#include <shlobj.h>
+#include <shellapi.h>
 
 #include <algorithm>
 
@@ -6,116 +10,18 @@ namespace
 {
     CString Won(std::int64_t amount) { return CString(FormatWon(amount).c_str()); }
 
-    class CLoginDlg : public CDialogEx
-    {
-    public:
-        CLoginDlg(ShopStore& store, CWnd* parent)
-            : CDialogEx(IDD_LOGIN_DIALOG, parent), m_store(store) {}
 
-    protected:
-        BOOL OnInitDialog() override
-        {
-            CDialogEx::OnInitDialog();
-            CenterWindow(GetParent());
-            static_cast<CEdit*>(GetDlgItem(IDC_LOGIN_ID))->SetLimitText(40);
-            static_cast<CEdit*>(GetDlgItem(IDC_LOGIN_PASSWORD))->SetLimitText(40);
-            return TRUE;
-        }
-
-        void OnOK() override
-        {
-            CString id, password;
-            GetDlgItemText(IDC_LOGIN_ID, id);
-            GetDlgItemText(IDC_LOGIN_PASSWORD, password);
-            id.Trim();
-            if (!m_store.Login(id.GetString(), password.GetString()))
-            {
-                AfxMessageBox(L"아이디 또는 비밀번호가 올바르지 않습니다.\n데모 계정: student / 1234", MB_ICONWARNING);
-                return;
-            }
-            CDialogEx::OnOK();
-        }
-
-    private:
-        ShopStore& m_store;
-    };
-
-    class COrdersDlg : public CDialogEx
-    {
-    public:
-        COrdersDlg(const std::vector<Order>& orders, CWnd* parent)
-            : CDialogEx(IDD_ORDERS_DIALOG, parent), m_orders(orders) {}
-
-    protected:
-        BOOL OnInitDialog() override
-        {
-            CDialogEx::OnInitDialog();
-            CenterWindow(GetParent());
-            auto* list = static_cast<CListCtrl*>(GetDlgItem(IDC_ORDER_LIST));
-            list->SetExtendedStyle(LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_DOUBLEBUFFER);
-            CRect client;
-            list->GetClientRect(&client);
-            const int width = client.Width() - GetSystemMetrics(SM_CXVSCROLL) - 4;
-            list->InsertColumn(0, L"주문번호", LVCFMT_CENTER, width * 16 / 100);
-            list->InsertColumn(1, L"주문일시", LVCFMT_LEFT, width * 46 / 100);
-            list->InsertColumn(2, L"합계", LVCFMT_RIGHT, width * 22 / 100);
-            list->InsertColumn(3, L"계정", LVCFMT_CENTER, width * 16 / 100);
-            for (int index = static_cast<int>(m_orders.size()) - 1; index >= 0; --index)
-            {
-                const auto& order = m_orders[static_cast<std::size_t>(index)];
-                CString number;
-                number.Format(L"%04d", order.id);
-                const int row = list->InsertItem(list->GetItemCount(), number);
-                list->SetItemText(row, 1, order.createdAt.c_str());
-                list->SetItemText(row, 2, Won(order.total));
-                list->SetItemText(row, 3, order.customer.c_str());
-                list->SetItemData(row, static_cast<DWORD_PTR>(index));
-            }
-            if (list->GetItemCount() > 0)
-                list->SetItemState(0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
-            else
-                SetDlgItemText(IDC_ORDER_DETAILS, L"아직 주문내역이 없습니다. 메인 화면에서 상품을 주문해 보세요.");
-            return TRUE;
-        }
-
-        BOOL OnNotify(WPARAM wParam, LPARAM lParam, LRESULT* result) override
-        {
-            const auto* header = reinterpret_cast<NMHDR*>(lParam);
-            if (header->idFrom == IDC_ORDER_LIST && header->code == LVN_ITEMCHANGED)
-            {
-                auto* list = static_cast<CListCtrl*>(GetDlgItem(IDC_ORDER_LIST));
-                const int row = list->GetNextItem(-1, LVNI_SELECTED);
-                if (row >= 0)
-                {
-                    const auto& order = m_orders[list->GetItemData(row)];
-                    CString text;
-                    text.Format(L"주문번호: %04d    주문일시: %s\r\n\r\n", order.id, order.createdAt.c_str());
-                    for (const auto& line : order.lines)
-                    {
-                        CString item;
-                        item.Format(L"%s  x%d    %s × %d = %s\r\n", line.name.c_str(),
-                            line.quantity, Won(line.unitPrice).GetString(), line.quantity,
-                            Won(line.unitPrice * line.quantity).GetString());
-                        text += item;
-                    }
-                    text += L"\r\n합계: " + Won(order.total);
-                    SetDlgItemText(IDC_ORDER_DETAILS, text);
-                }
-                *result = 0;
-                return TRUE;
-            }
-            return CDialogEx::OnNotify(wParam, lParam, result);
-        }
-
-    private:
-        const std::vector<Order>& m_orders;
-    };
 }
 
 BEGIN_MESSAGE_MAP(CShoppingMallDlg, CDialogEx)
     ON_BN_CLICKED(IDC_SEARCH_BUTTON, &CShoppingMallDlg::OnSearch)
     ON_CBN_SELCHANGE(IDC_CATEGORY, &CShoppingMallDlg::OnSearch)
     ON_BN_CLICKED(IDC_LOGIN_BUTTON, &CShoppingMallDlg::OnLogin)
+    ON_BN_CLICKED(IDC_REGISTER_BUTTON, &CShoppingMallDlg::OnRegister)
+    ON_BN_CLICKED(IDC_DATA_BUTTON, &CShoppingMallDlg::OnDataFolder)
+    ON_EN_CHANGE(IDC_QUANTITY_EDIT, &CShoppingMallDlg::OnQuantityEdited)
+    ON_NOTIFY(LVN_ITEMCHANGED, IDC_PRODUCT_LIST, &CShoppingMallDlg::OnProductSelection)
+    ON_NOTIFY(NM_CLICK, IDC_PRODUCT_LIST, &CShoppingMallDlg::OnProductClicked)
     ON_BN_CLICKED(IDC_ADD_BUTTON, &CShoppingMallDlg::OnAddToCart)
     ON_BN_CLICKED(IDC_REMOVE_BUTTON, &CShoppingMallDlg::OnRemoveFromCart)
     ON_BN_CLICKED(IDC_CHANGE_BUTTON, &CShoppingMallDlg::OnChangeQuantity)
@@ -130,9 +36,10 @@ BEGIN_MESSAGE_MAP(CShoppingMallDlg, CDialogEx)
     ON_WM_CTLCOLOR()
 END_MESSAGE_MAP()
 
-CShoppingMallDlg::CShoppingMallDlg(CWnd* parent)
+CShoppingMallDlg::CShoppingMallDlg(CWnd* parent, std::filesystem::path directory)
     : CDialogEx(IDD_SHOP_DIALOG, parent),
-      m_whiteBrush(RGB(255, 255, 255)), m_headerBrush(RGB(230, 232, 234))
+      m_whiteBrush(RGB(255, 255, 255)), m_headerBrush(RGB(230, 232, 234)),
+      m_dataDirectory(std::move(directory))
 {
 }
 
@@ -150,6 +57,25 @@ void CShoppingMallDlg::DoDataExchange(CDataExchange* dx)
 BOOL CShoppingMallDlg::OnInitDialog()
 {
     CDialogEx::OnInitDialog();
+    std::wstring storageError;
+    if (m_dataDirectory.empty())
+    {
+        PWSTR localData = nullptr;
+        if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &localData)))
+        {
+            AfxMessageBox(L"사용자 데이터 폴더를 찾을 수 없습니다.", MB_ICONERROR);
+            EndDialog(IDCANCEL);
+            return FALSE;
+        }
+        m_dataDirectory = std::filesystem::path(localData) / L"MfcShoppingMall";
+        CoTaskMemFree(localData);
+    }
+    if (!m_store.Open(m_dataDirectory, storageError))
+    {
+        AfxMessageBox((storageError + L"\n\n저장 폴더: " + m_dataDirectory.wstring()).c_str(), MB_ICONERROR);
+        EndDialog(IDCANCEL);
+        return FALSE;
+    }
     CClientDC dc(this);
     m_dpi = dc.GetDeviceCaps(LOGPIXELSX);
     m_font.CreatePointFont(130, L"맑은 고딕");
@@ -235,7 +161,9 @@ void CShoppingMallDlg::Layout(int cx, int cy)
     move(IDC_ORDER_BUTTON, 844, 548, 129, 46);
     move(IDC_HISTORY_BUTTON, 988, 548, 130, 46);
     move(IDC_EXIT_BUTTON, 972, 610, 146, 43);
-    move(IDC_STATUS, 30, 610, 920, 43);
+    move(IDC_REGISTER_BUTTON, 30, 548, 170, 46);
+    move(IDC_DATA_BUTTON, 30, 610, 145, 43);
+    move(IDC_STATUS, 190, 610, 760, 43);
     CRect listClient;
     m_products.GetClientRect(&listClient);
     const int width = listClient.Width() - GetSystemMetrics(SM_CXVSCROLL) - 4;
@@ -252,6 +180,7 @@ void CShoppingMallDlg::RefreshProducts()
     m_search.GetWindowText(keyword);
     keyword.Trim();
     const auto matches = m_store.Search(m_category.GetCurSel(), keyword.GetString());
+    m_refreshingProducts = true;
     m_products.SetRedraw(FALSE);
     m_products.DeleteAllItems();
     int selection = 0;
@@ -270,6 +199,7 @@ void CShoppingMallDlg::RefreshProducts()
     if (!matches.empty())
         m_products.SetItemState(selection, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
     m_products.SetRedraw(TRUE);
+    m_refreshingProducts = false;
     m_products.Invalidate();
 }
 
@@ -301,9 +231,13 @@ void CShoppingMallDlg::RefreshCart(int selectedProductId)
 void CShoppingMallDlg::UpdateStatus()
 {
     SetDlgItemText(IDC_LOGIN_BUTTON, m_store.IsLoggedIn() ? L"로그아웃" : L"로그인");
-    SetDlgItemText(IDC_STATUS, m_store.IsLoggedIn()
-        ? L"student님 로그인 중 · 과제용 데모 · 종료 시 데이터 초기화"
-        : L"데모 계정: student / 1234 · 장바구니 선택 후 수량 변경 가능 · 종료 시 초기화");
+    GetDlgItem(IDC_REGISTER_BUTTON)->EnableWindow(!m_store.IsLoggedIn());
+    const std::wstring message = m_store.IsLoggedIn()
+        ? m_store.CurrentUser() + L"님 · 자동 저장 · 장바구니 선택 후 수량을 바꾸면 즉시 적용"
+        : L"회원가입 후 로그인하세요 · 회원정보와 구매 이력은 파일로 자동 저장";
+    SetDlgItemText(IDC_STATUS, message.c_str());
+    SetDlgItemText(IDC_TITLE, m_store.IsLoggedIn()
+        ? (L"쇼핑몰 — " + m_store.CurrentUser()).c_str() : L"쇼핑몰");
 }
 
 int CShoppingMallDlg::SelectedProductId() const
@@ -318,7 +252,7 @@ int CShoppingMallDlg::SelectedCartProductId() const
     return row == LB_ERR ? 0 : static_cast<int>(m_cart.GetItemData(row));
 }
 
-bool CShoppingMallDlg::ReadQuantity(int& quantity)
+bool CShoppingMallDlg::ReadQuantity(int& quantity, bool notify)
 {
     CString text;
     m_quantity.GetWindowText(text);
@@ -334,15 +268,24 @@ bool CShoppingMallDlg::ReadQuantity(int& quantity)
     }
     if (!valid || quantity < 1 || quantity > 999)
     {
-        AfxMessageBox(L"수량은 1~999 사이의 정수로 입력하세요.", MB_ICONWARNING);
-        m_quantity.SetFocus();
-        m_quantity.SetSel(0, -1);
+        if (notify)
+        {
+            AfxMessageBox(L"수량은 1~999 사이의 정수로 입력하세요.", MB_ICONWARNING);
+            m_quantity.SetFocus();
+            m_quantity.SetSel(0, -1);
+        }
         return false;
     }
     return true;
 }
 
-void CShoppingMallDlg::OnSearch() { RefreshProducts(); }
+void CShoppingMallDlg::OnSearch()
+{
+    RefreshProducts();
+    RefreshCart();
+    SetQuantity(1);
+    UpdateStatus();
+}
 
 void CShoppingMallDlg::OnLogin()
 {
@@ -354,6 +297,25 @@ void CShoppingMallDlg::OnLogin()
         dialog.DoModal();
     }
     UpdateStatus();
+    RefreshCart();
+    SetQuantity(1);
+}
+
+void CShoppingMallDlg::OnRegister()
+{
+    CRegisterDlg dialog(m_store, this);
+    if (dialog.DoModal() == IDOK)
+    {
+        RefreshCart();
+        SetQuantity(1);
+        UpdateStatus();
+    }
+}
+
+void CShoppingMallDlg::OnDataFolder()
+{
+    if (reinterpret_cast<INT_PTR>(ShellExecuteW(GetSafeHwnd(), L"open", m_dataDirectory.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+        AfxMessageBox(L"저장 폴더를 열 수 없습니다.", MB_ICONWARNING);
 }
 
 bool CShoppingMallDlg::EnsureLogin()
@@ -363,6 +325,8 @@ bool CShoppingMallDlg::EnsureLogin()
         CLoginDlg dialog(m_store, this);
         dialog.DoModal();
         UpdateStatus();
+        RefreshCart();
+        SetQuantity(1);
     }
     return m_store.IsLoggedIn();
 }
@@ -378,6 +342,8 @@ void CShoppingMallDlg::OnAddToCart()
     int quantity;
     if (!ReadQuantity(quantity))
         return;
+    if (!EnsureLogin())
+        return;
     std::wstring error;
     if (!m_store.AddToCart(id, quantity, error))
     {
@@ -385,6 +351,7 @@ void CShoppingMallDlg::OnAddToCart()
         return;
     }
     RefreshCart(id);
+    OnCartSelection();
 }
 
 void CShoppingMallDlg::OnCartSelection()
@@ -392,15 +359,72 @@ void CShoppingMallDlg::OnCartSelection()
     const int id = SelectedCartProductId();
     const auto entry = m_store.Cart().find(id);
     if (entry != m_store.Cart().end())
-        m_spin.SetPos32(entry->second);
+        SetQuantity(entry->second);
     GetDlgItem(IDC_REMOVE_BUTTON)->EnableWindow(id != 0);
     GetDlgItem(IDC_CHANGE_BUTTON)->EnableWindow(id != 0);
 }
 
 void CShoppingMallDlg::OnRemoveFromCart()
 {
-    m_store.RemoveFromCart(SelectedCartProductId());
+    std::wstring error;
+    if (!m_store.RemoveFromCart(SelectedCartProductId(), error))
+    {
+        AfxMessageBox(error.c_str(), MB_ICONWARNING);
+        return;
+    }
     RefreshCart();
+    SetQuantity(1);
+    UpdateStatus();
+}
+
+void CShoppingMallDlg::SetQuantity(int quantity)
+{
+    m_quantityGuard = true;
+    m_spin.SetPos32(quantity);
+    m_quantityGuard = false;
+}
+
+void CShoppingMallDlg::OnProductSelection(NMHDR* header, LRESULT* result)
+{
+    *result = 0;
+    const auto* change = reinterpret_cast<NMLISTVIEW*>(header);
+    if (!m_ready || m_refreshingProducts || !(change->uNewState & LVIS_SELECTED) ||
+        (change->uOldState & LVIS_SELECTED)) return;
+    RefreshCart();
+    SetQuantity(1);
+    UpdateStatus();
+}
+
+void CShoppingMallDlg::OnProductClicked(NMHDR*, LRESULT* result)
+{
+    *result = 0;
+    if (!m_ready) return;
+    RefreshCart();
+    SetQuantity(1);
+    UpdateStatus();
+}
+
+void CShoppingMallDlg::OnQuantityEdited()
+{
+    if (!m_ready || m_quantityGuard) return;
+    const int id = SelectedCartProductId();
+    if (!id) return;
+    int quantity;
+    if (!ReadQuantity(quantity, false))
+    {
+        SetDlgItemText(IDC_STATUS, L"수량은 1~999의 정수여야 합니다. 기존 수량을 유지합니다.");
+        return;
+    }
+    const auto line = m_store.Cart().find(id);
+    if (line == m_store.Cart().end() || line->second == quantity) return;
+    std::wstring error;
+    if (!m_store.SetCartQuantity(id, quantity, error))
+    {
+        SetDlgItemText(IDC_STATUS, error.c_str());
+        return;
+    }
+    RefreshCart(id);
+    UpdateStatus();
 }
 
 void CShoppingMallDlg::OnChangeQuantity()
@@ -418,17 +442,25 @@ void CShoppingMallDlg::OnChangeQuantity()
         return;
     }
     RefreshCart(id);
+    UpdateStatus();
 }
 
 void CShoppingMallDlg::OnOrder()
 {
+    if (!EnsureLogin()) return;
+    if (SelectedCartProductId())
+    {
+        int quantity;
+        if (!ReadQuantity(quantity)) return;
+        std::wstring error;
+        if (!m_store.SetCartQuantity(SelectedCartProductId(), quantity, error))
+        { AfxMessageBox(error.c_str(), MB_ICONWARNING); return; }
+    }
     if (m_store.Cart().empty())
     {
         AfxMessageBox(L"장바구니에 상품을 담아 주세요.", MB_ICONINFORMATION);
         return;
     }
-    if (!EnsureLogin())
-        return;
     CString confirm;
     confirm.Format(L"합계 %s을 주문하시겠습니까?\n과제용 모의 주문이며 실제 결제는 발생하지 않습니다.", Won(m_store.CartTotal()).GetString());
     if (AfxMessageBox(confirm, MB_YESNO | MB_ICONQUESTION) != IDYES)
@@ -443,6 +475,7 @@ void CShoppingMallDlg::OnOrder()
     }
     RefreshProducts();
     RefreshCart();
+    SetQuantity(1);
     CString message;
     message.Format(L"주문이 완료되었습니다.\n주문번호: %04d\n주문내역에서 상세 정보를 확인하세요.", orderId);
     AfxMessageBox(message, MB_ICONINFORMATION);
@@ -474,10 +507,6 @@ void CShoppingMallDlg::OnClose() { OnExit(); }
 
 void CShoppingMallDlg::OnExit()
 {
-    if (!m_store.Orders().empty() && AfxMessageBox(
-        L"종료하면 주문내역과 재고 변경이 초기화됩니다. 종료하시겠습니까?",
-        MB_YESNO | MB_ICONQUESTION) != IDYES)
-        return;
     EndDialog(IDCANCEL);
 }
 

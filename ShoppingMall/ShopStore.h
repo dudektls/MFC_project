@@ -1,27 +1,13 @@
 #pragma once
-
 #include <cstdint>
+#include <filesystem>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
-// MFC에 의존하지 않는 데이터/업무 로직. 금액은 정수 원 단위로 계산합니다.
-struct Product
-{
-    int id;
-    std::wstring name;
-    int category; // 1: 전자기기, 2: 의류, 3: 생활용품
-    std::int64_t price;
-    int stock;
-};
-
-struct OrderLine
-{
-    std::wstring name;
-    std::int64_t unitPrice;
-    int quantity;
-};
-
+struct Product { int id; std::wstring name; int category; std::int64_t price; int stock; };
+struct OrderLine { int productId; std::wstring name; std::int64_t unitPrice; int quantity; };
 struct Order
 {
     int id;
@@ -30,33 +16,47 @@ struct Order
     std::vector<OrderLine> lines;
     std::int64_t total;
 };
+struct Member { std::wstring id; std::string salt; std::string passwordHash; };
 
+// 저장 모듈과 업무 로직의 공유 상태. UI에는 사용자별 읽기 전용 API만 제공합니다.
+struct ShopState
+{
+    std::vector<Product> products;
+    std::map<std::wstring, Member> members;
+    std::map<std::wstring, std::map<int, int>> carts;
+    std::vector<Order> orders;
+    int nextOrderId = 1;
+};
+class FileStorage;
 class ShopStore
 {
 public:
-    explicit ShopStore(bool loadSampleCart = true);
-
-    const std::vector<Product>& Products() const { return m_products; }
-    const std::map<int, int>& Cart() const { return m_cart; }
-    const std::vector<Order>& Orders() const { return m_orders; }
+    ShopStore();
+    ~ShopStore();
+    ShopStore(const ShopStore&) = delete;
+    ShopStore& operator=(const ShopStore&) = delete;
+    // 앱 시작 시 호출합니다. 미호출 인스턴스는 테스트용 메모리 모드입니다.
+    bool Open(const std::filesystem::path& directory, std::wstring& error);
+    const std::vector<Product>& Products() const { return m_state.products; }
+    const std::map<int, int>& Cart() const;
+    std::vector<Order> Orders() const;
     const Product* FindProduct(int id) const;
     std::vector<int> Search(int category, const std::wstring& keyword) const;
     std::int64_t CartTotal() const;
-    bool IsLoggedIn() const { return m_loggedIn; }
-
-    bool Login(const std::wstring& id, const std::wstring& password);
-    void Logout() { m_loggedIn = false; }
+    bool IsLoggedIn() const { return !m_currentUser.empty(); }
+    const std::wstring& CurrentUser() const { return m_currentUser; }
+    bool Register(const std::wstring& id, const std::wstring& password, std::wstring& error);
+    bool Login(const std::wstring& id, const std::wstring& password, std::wstring& error);
+    void Logout() { m_currentUser.clear(); }
     bool AddToCart(int productId, int quantity, std::wstring& error);
     bool SetCartQuantity(int productId, int quantity, std::wstring& error);
-    void RemoveFromCart(int productId);
+    bool RemoveFromCart(int productId, std::wstring& error);
     bool PlaceOrder(const std::wstring& createdAt, int& orderId, std::wstring& error);
-
 private:
-    std::vector<Product> m_products;
-    std::map<int, int> m_cart;
-    std::vector<Order> m_orders;
-    bool m_loggedIn = false;
-    int m_nextOrderId = 1;
+    ShopState m_state;
+    std::wstring m_currentUser;
+    std::unique_ptr<FileStorage> m_storage;
+    bool RequireLogin(std::wstring& error) const;
+    bool CommitShopping(ShopState&& next, std::wstring& error);
 };
-
 std::wstring FormatWon(std::int64_t amount);

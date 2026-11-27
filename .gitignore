@@ -26,3 +26,7 @@ data/
 *.db-shm
 *.db-wal
 .env
+members.txt
+orders.txt
+shop.lock
+*.txt.tmp

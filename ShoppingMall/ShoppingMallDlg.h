@@ -9,7 +9,10 @@
 class CShoppingMallDlg : public CDialogEx
 {
 public:
-    explicit CShoppingMallDlg(CWnd* parent = nullptr);
+    explicit CShoppingMallDlg(CWnd* parent = nullptr, std::filesystem::path directory = {});
+#ifdef SHOP_UI_TESTS
+    friend class ShopUiTests;
+#endif
 
 protected:
     BOOL OnInitDialog() override;
@@ -19,6 +22,11 @@ protected:
     void OnCancel() override;
     afx_msg void OnSearch();
     afx_msg void OnLogin();
+    afx_msg void OnRegister();
+    afx_msg void OnDataFolder();
+    afx_msg void OnQuantityEdited();
+    afx_msg void OnProductSelection(NMHDR* header, LRESULT* result);
+    afx_msg void OnProductClicked(NMHDR* header, LRESULT* result);
     afx_msg void OnAddToCart();
     afx_msg void OnRemoveFromCart();
     afx_msg void OnChangeQuantity();
@@ -48,13 +56,17 @@ private:
     CBrush m_whiteBrush;
     CBrush m_headerBrush;
     bool m_ready = false;
+    bool m_quantityGuard = false;
+    bool m_refreshingProducts = false;
+    std::filesystem::path m_dataDirectory;
     int m_dpi = 96;
 
     void Layout(int cx, int cy);
     void RefreshProducts();
     void RefreshCart(int selectedProductId = 0);
     void UpdateStatus();
-    bool ReadQuantity(int& quantity);
+    bool ReadQuantity(int& quantity, bool notify = true);
+    void SetQuantity(int quantity);
     int SelectedProductId() const;
     int SelectedCartProductId() const;
     bool EnsureLogin();

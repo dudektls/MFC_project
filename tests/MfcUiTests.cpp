@@ -1,0 +1,243 @@
+#include "../ShoppingMall/ShoppingMallDlg.h"
+#include "../ShoppingMall/MembershipDlg.h"
+#include "../ShoppingMall/OrdersDlg.h"
+#include <fstream>
+#include <stdexcept>
+#pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
+
+// 자체 테스트 계정/폴더만 사용합니다. 실제 사용자 인증이나 데이터에는 접근하지 않습니다.
+namespace
+{
+    int checks = 0, questionAnswer = IDYES;
+    CString lastPrompt;
+    const CString password = L"UiTestOnly!2026";
+    void Check(bool condition, const char* message)
+    { ++checks; if (!condition) throw std::runtime_error(message); }
+    CString Text(CWnd& window, int id)
+    { CString result; window.GetDlgItemText(id, result); return result; }
+
+    class RegisterScenario : public CRegisterDlg
+    {
+        ShopStore& m_store;
+        CString m_id, m_confirm;
+    public:
+        RegisterScenario(ShopStore& store, CWnd* parent, CString id, CString confirm = password)
+            : CRegisterDlg(store, parent), m_store(store), m_id(std::move(id)), m_confirm(std::move(confirm)) {}
+    protected:
+        BOOL OnInitDialog() override
+        {
+            CRegisterDlg::OnInitDialog();
+            SetDlgItemText(IDC_LOGIN_ID, m_id);
+            SetDlgItemText(IDC_LOGIN_PASSWORD, password);
+            SetDlgItemText(IDC_PASSWORD_CONFIRM, m_confirm);
+            PostMessage(WM_COMMAND, IDOK);
+            return TRUE;
+        }
+        void OnOK() override
+        { CRegisterDlg::OnOK(); if (!m_store.IsLoggedIn()) EndDialog(IDCANCEL); }
+    };
+    class LoginScenario : public CLoginDlg
+    {
+        ShopStore& m_store;
+        CString m_id, m_password;
+    public:
+        LoginScenario(ShopStore& store, CWnd* parent, CString id, CString pass = password)
+            : CLoginDlg(store, parent), m_store(store), m_id(std::move(id)), m_password(std::move(pass)) {}
+    protected:
+        BOOL OnInitDialog() override
+        {
+            CLoginDlg::OnInitDialog();
+            SetDlgItemText(IDC_LOGIN_ID, m_id);
+            SetDlgItemText(IDC_LOGIN_PASSWORD, m_password);
+            PostMessage(WM_COMMAND, IDOK);
+            return TRUE;
+        }
+        void OnOK() override
+        { CLoginDlg::OnOK(); if (!m_store.IsLoggedIn()) EndDialog(IDCANCEL); }
+    };
+    class TestWindow : public CShoppingMallDlg
+    {
+    public:
+        explicit TestWindow(const std::filesystem::path& path) : CShoppingMallDlg(nullptr, path) {}
+        ~TestWindow()
+        {
+            if (AfxGetApp()->m_pMainWnd == this) AfxGetApp()->m_pMainWnd = nullptr;
+            if (GetSafeHwnd()) DestroyWindow();
+        }
+    };
+}
+
+class ShopUiTests
+{
+    static void Sync(CShoppingMallDlg& shop)
+    { shop.RefreshCart(); shop.SetQuantity(1); shop.UpdateStatus(); }
+    static void Click(CShoppingMallDlg& shop, int id)
+    { shop.SendMessage(WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), reinterpret_cast<LPARAM>(shop.GetDlgItem(id)->GetSafeHwnd())); }
+    static void Select(CShoppingMallDlg& shop, int row)
+    {
+        shop.m_products.SetItemState(-1, 0, LVIS_SELECTED | LVIS_FOCUSED);
+        shop.m_products.SetItemState(row, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+    }
+    static void History(CShoppingMallDlg& shop, const CString& total, const CString& product)
+    {
+        COrdersDlg history(shop.m_store.Orders(), &shop);
+        Check(history.Create(IDD_ORDERS_DIALOG, &shop) != FALSE, "create history dialog");
+        auto* list = static_cast<CListCtrl*>(history.GetDlgItem(IDC_ORDER_LIST));
+        Check(list->GetItemCount() == 1, "history contains only current user order");
+        const auto detail = Text(history, IDC_ORDER_DETAILS);
+        Check(detail.Find(total) >= 0 && detail.Find(product) >= 0, "selected order detail populated");
+        history.DestroyWindow();
+    }
+public:
+    static void Run()
+    {
+        const auto folder = std::filesystem::current_path() /
+            (L"ui-tests-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+        {
+            TestWindow shop(folder);
+            Check(shop.Create(IDD_SHOP_DIALOG) != FALSE, "create main dialog");
+            shop.ShowWindow(SW_HIDE);
+            Check(Text(shop, IDC_TOTAL) == L"합계: 0원" && shop.m_products.GetItemCount() == 3, "fresh UI state");
+            RegisterScenario alice(shop.m_store, &shop, L"alice");
+            Check(alice.DoModal() == IDOK, "registration dialog success");
+            Sync(shop);
+            Check(Text(shop, IDC_TITLE).Find(L"alice") >= 0 && Text(shop, IDC_LOGIN_BUTTON) == L"로그아웃", "current user UI");
+            Check(!shop.GetDlgItem(IDC_REGISTER_BUTTON)->IsWindowEnabled(), "signup disabled while logged in");
+            Select(shop, 0);
+            Click(shop, IDC_ADD_BUTTON);
+            Check(shop.m_store.CartTotal() == 59000 && Text(shop, IDC_TOTAL) == L"합계: 59,000원", "add button binding");
+            shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"2");
+            Check(shop.m_store.Cart().at(1) == 2 && Text(shop, IDC_TOTAL) == L"합계: 118,000원", "edit instant total");
+            shop.m_spin.SetPos32(3);
+            Check(shop.m_store.Cart().at(1) == 3 && Text(shop, IDC_TOTAL) == L"합계: 177,000원", "spin instant total");
+            shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"99");
+            Check(shop.m_store.Cart().at(1) == 3 && Text(shop, IDC_STATUS).Find(L"재고") >= 0, "stock validation UI");
+            Click(shop, IDC_ORDER_BUTTON);
+            Check(shop.m_store.Orders().empty(), "invalid quantity blocks order");
+            shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"0");
+            Check(shop.m_store.Cart().at(1) == 3, "zero edit preserves quantity");
+            shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"");
+            Check(shop.m_store.Cart().at(1) == 3, "empty edit preserves quantity");
+            shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"2");
+            LRESULT result = 0;
+            shop.OnProductClicked(nullptr, &result);
+            shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"1");
+            Check(shop.m_store.Cart().at(1) == 2 && shop.m_cart.GetCurSel() == LB_ERR, "product mode preserves cart");
+            Select(shop, 2);
+            Click(shop, IDC_ADD_BUTTON);
+            Check(shop.m_store.CartTotal() == 133000, "multi item cart");
+            questionAnswer = IDNO;
+            Click(shop, IDC_ORDER_BUTTON);
+            Check(shop.m_store.Orders().empty() && shop.m_store.CartTotal() == 133000 && shop.m_store.FindProduct(1)->stock == 12,
+                "cancel checkout preserves state");
+            questionAnswer = IDYES;
+            Click(shop, IDC_ORDER_BUTTON);
+            Check(shop.m_store.Orders().size() == 1 && shop.m_store.Orders()[0].total == 133000, "confirm checkout UI");
+            Check(shop.m_store.Cart().empty() && Text(shop, IDC_TOTAL) == L"합계: 0원", "checkout cart refresh");
+            Check(shop.m_store.FindProduct(1)->stock == 10 && shop.m_products.GetItemText(0, 2) == L"10", "checkout stock refresh");
+            History(shop, L"133,000원", L"무선 이어폰");
+            Select(shop, 1);
+            shop.SetDlgItemText(IDC_QUANTITY_EDIT, L"2");
+            Click(shop, IDC_ADD_BUTTON);
+            Check(shop.m_store.CartTotal() == 78000, "alice remaining cart");
+            Click(shop, IDC_LOGIN_BUTTON);
+            Check(Text(shop, IDC_TOTAL) == L"합계: 0원" && shop.m_cart.GetCount() == 0, "logout hides cart UI");
+            RegisterScenario duplicate(shop.m_store, &shop, L"ALICE");
+            Check(duplicate.DoModal() == IDCANCEL && lastPrompt.Find(L"이미") >= 0, "duplicate signup UI");
+            RegisterScenario mismatch(shop.m_store, &shop, L"bob", L"doesnotmatch");
+            Check(mismatch.DoModal() == IDCANCEL && lastPrompt.Find(L"일치") >= 0, "password confirmation UI");
+            RegisterScenario bob(shop.m_store, &shop, L"bob");
+            Check(bob.DoModal() == IDOK, "second signup UI");
+            Sync(shop);
+            Check(shop.m_cart.GetCount() == 0 && shop.m_store.Orders().empty(), "user isolation UI");
+            Select(shop, 1);
+            Click(shop, IDC_ADD_BUTTON);
+            Click(shop, IDC_ORDER_BUTTON);
+            Check(shop.m_store.Orders().size() == 1 && shop.m_store.Orders()[0].id == 2, "second user checkout");
+            History(shop, L"39,000원", L"후드 티셔츠");
+            Click(shop, IDC_LOGIN_BUTTON);
+            LoginScenario wrong(shop.m_store, &shop, L"alice", L"wrongpassword");
+            Check(wrong.DoModal() == IDCANCEL && lastPrompt.Find(L"올바르지") >= 0, "wrong password UI");
+            LoginScenario correct(shop.m_store, &shop, L"ALICE");
+            Check(correct.DoModal() == IDOK, "saved member login UI");
+            Sync(shop);
+            Check(shop.m_store.CartTotal() == 78000 && shop.m_cart.GetCount() == 1, "account cart restored UI");
+            History(shop, L"133,000원", L"무선 이어폰");
+            shop.SetDlgItemText(IDC_SEARCH_EDIT, L"후드");
+            Click(shop, IDC_SEARCH_BUTTON);
+            Check(shop.m_products.GetItemCount() == 1 && shop.m_products.GetItemText(0, 0) == L"후드 티셔츠", "search UI");
+            shop.SetDlgItemText(IDC_SEARCH_EDIT, L"없는 상품");
+            Click(shop, IDC_SEARCH_BUTTON);
+            Check(shop.m_products.GetItemCount() == 0, "empty search UI");
+            shop.SetDlgItemText(IDC_SEARCH_EDIT, L"");
+            shop.m_category.SetCurSel(1);
+            shop.SendMessage(WM_COMMAND, MAKEWPARAM(IDC_CATEGORY, CBN_SELCHANGE),
+                reinterpret_cast<LPARAM>(shop.m_category.GetSafeHwnd()));
+            Check(shop.m_products.GetItemCount() == 1 && shop.m_products.GetItemText(0, 0) == L"무선 이어폰", "category change binding");
+            shop.SetDlgItemText(IDC_SEARCH_EDIT, L"후드");
+            Click(shop, IDC_SEARCH_BUTTON);
+            Check(shop.m_products.GetItemCount() == 0, "category keyword intersection UI");
+            shop.SetWindowPos(nullptr, 0, 0, 920, 600, SWP_NOMOVE | SWP_NOZORDER);
+            CRect client;
+            shop.GetClientRect(&client);
+            for (const int id : {IDC_ORDER_BUTTON, IDC_EXIT_BUTTON, IDC_QUANTITY_EDIT})
+            {
+                CRect control;
+                shop.GetDlgItem(id)->GetWindowRect(&control);
+                shop.ScreenToClient(&control);
+                Check(control.left >= 0 && control.top >= 0 && control.right <= client.right && control.bottom <= client.bottom,
+                    "resized controls remain inside client area");
+            }
+        }
+        {
+            TestWindow restored(folder);
+            Check(restored.Create(IDD_SHOP_DIALOG) != FALSE, "recreate main dialog");
+            restored.ShowWindow(SW_HIDE);
+            Check(!restored.m_store.IsLoggedIn() && restored.m_cart.GetCount() == 0, "restart requires login");
+            LoginScenario login(restored.m_store, &restored, L"alice");
+            Check(login.DoModal() == IDOK, "login after restart");
+            Sync(restored);
+            Check(Text(restored, IDC_TOTAL) == L"합계: 78,000원", "cart restored after restart UI");
+            Check(restored.m_products.GetItemText(0, 2) == L"10" && restored.m_products.GetItemText(1, 2) == L"29", "stock restored UI");
+            History(restored, L"133,000원", L"텀블러");
+            restored.m_cart.SetCurSel(0);
+            restored.OnCartSelection();
+            Click(restored, IDC_REMOVE_BUTTON);
+            Check(restored.m_cart.GetCount() == 0 && Text(restored, IDC_TOTAL) == L"합계: 0원", "remove button UI");
+            Select(restored, 2);
+            Click(restored, IDC_ADD_BUTTON);
+            Click(restored, IDC_ORDER_BUTTON);
+            Check(restored.m_store.Orders().size() == 2 && restored.m_store.Orders()[1].id == 3, "same user second purchase");
+            COrdersDlg multiple(restored.m_store.Orders(), &restored);
+            Check(multiple.Create(IDD_ORDERS_DIALOG, &restored) != FALSE, "multiple orders dialog");
+            auto* list = static_cast<CListCtrl*>(multiple.GetDlgItem(IDC_ORDER_LIST));
+            Check(list->GetItemCount() == 2 && list->GetItemText(0, 0) == L"0003" &&
+                Text(multiple, IDC_ORDER_DETAILS).Find(L"15,000원") >= 0, "latest order selected first");
+            list->SetItemState(0, 0, LVIS_SELECTED | LVIS_FOCUSED);
+            list->SetItemState(1, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+            Check(Text(multiple, IDC_ORDER_DETAILS).Find(L"133,000원") >= 0, "older order selection updates details");
+            multiple.DestroyWindow();
+        }
+    }
+};
+class CUiTestApp : public CWinApp
+{
+    int m_result = 1;
+public:
+    int DoMessageBox(LPCTSTR prompt, UINT type, UINT) override
+    { lastPrompt = prompt; return (type & MB_TYPEMASK) == MB_YESNO ? questionAnswer : IDOK; }
+    BOOL InitInstance() override
+    {
+        INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_WIN95_CLASSES};
+        InitCommonControlsEx(&controls);
+        CWinApp::InitInstance();
+        std::ofstream report("ui-tests-result.txt");
+        try
+        { ShopUiTests::Run(); report << "PASS: " << checks << " native MFC dialog integration checks\n"; m_result = 0; }
+        catch (const std::exception& error)
+        { report << "FAIL after " << checks << " checks: " << error.what() << '\n'; }
+        return FALSE;
+    }
+    int ExitInstance() override { CWinApp::ExitInstance(); return m_result; }
+};
+CUiTestApp theUiTestApp;

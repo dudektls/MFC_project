@@ -9,10 +9,17 @@
     <ClCompile Include="ShoppingMall.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="ShoppingMallDlg.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="ShopStore.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="FileStorage.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="PasswordHash.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="MembershipDlg.cpp"><Filter>Source Files</Filter></ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="ShoppingMallDlg.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="ShopStore.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="FileStorage.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="PasswordHash.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="MembershipDlg.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="OrdersDlg.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="resource.h"><Filter>Header Files</Filter></ClInclude>
   </ItemGroup>
   <ItemGroup><ResourceCompile Include="ShoppingMall.rc"><Filter>Resource Files</Filter></ResourceCompile></ItemGroup>
