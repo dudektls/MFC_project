@@ -127,7 +127,8 @@ public:
             TestWindow shop(folder);
             Check(shop.Create(IDD_SHOP_DIALOG) != FALSE, "create main dialog");
             shop.ShowWindow(SW_HIDE);
-            Check(Text(shop, IDC_TOTAL) == L"합계: 0원" && shop.m_products.GetItemCount() == 3, "fresh UI state");
+            Check(Text(shop, IDC_TOTAL) == L"합계: 0원" && shop.m_cart.GetCount() == 0 && shop.m_products.GetItemCount() == 7,
+                "fresh UI has seven products and empty cart");
             SpinnerLayout(shop);
             RegisterScenario alice(shop.m_store, &shop, L"alice");
             Check(alice.DoModal() == IDOK, "registration dialog success");
@@ -253,7 +254,7 @@ public:
             shop.m_category.SetCurSel(1);
             shop.SendMessage(WM_COMMAND, MAKEWPARAM(IDC_CATEGORY, CBN_SELCHANGE),
                 reinterpret_cast<LPARAM>(shop.m_category.GetSafeHwnd()));
-            Check(shop.m_products.GetItemCount() == 1 && shop.m_products.GetItemText(0, 0) == L"무선 이어폰", "category change binding");
+            Check(shop.m_products.GetItemCount() == 3 && shop.m_products.GetItemText(0, 0) == L"무선 이어폰", "category change binding");
             shop.SetDlgItemText(IDC_SEARCH_EDIT, L"후드");
             Click(shop, IDC_SEARCH_BUTTON);
             Check(shop.m_products.GetItemCount() == 0, "category keyword intersection UI");

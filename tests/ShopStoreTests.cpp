@@ -44,6 +44,28 @@ namespace
         ~FileBlock() { CloseHandle(handle); }
     };
 
+    void NewProductsTests()
+    {
+        ShopStore store;
+        std::wstring error;
+        int order = 0;
+        Check(store.Products().size() == 7 && store.Cart().empty() && store.CartTotal() == 0,
+            "seven products and empty initial cart");
+        Check(store.Register(L"cataloguser", password, error), "new member for catalog test");
+        Login(store, L"cataloguser");
+        Check(store.Cart().empty(), "new member starts without sample items");
+        for (int id : {4, 5, 6, 7})
+            Check(store.AddToCart(id, 1, error), "added product can be purchased");
+        Check(store.CartTotal() == 95000 && store.Cart().size() == 4, "new product prices total");
+        Check(store.PlaceOrder(L"catalog", order, error), "new products checkout");
+        Check(store.FindProduct(4)->stock == 17 && store.FindProduct(5)->stock == 24 &&
+            store.FindProduct(6)->stock == 39 && store.FindProduct(7)->stock == 49, "new product stock deduction");
+        Check(store.ResetStock(error), "reset all seven products");
+        Check(store.FindProduct(4)->stock == 18 && store.FindProduct(5)->stock == 25 &&
+            store.FindProduct(6)->stock == 40 && store.FindProduct(7)->stock == 50 && store.Orders().size() == 1,
+            "reset restores added products without removing history");
+    }
+
     void MemoryTests()
     {
         ShopStore store;
@@ -53,8 +75,10 @@ namespace
         Check(!store.AddToCart(1, 1, error), "guest cart changes rejected");
         Check(!store.RemoveFromCart(1, error), "guest removal rejected");
         Check(!store.PlaceOrder(L"now", orderId, error) && orderId == 0, "guest order rejected");
-        Check(store.Search(0, L"").size() == 3, "all products");
-        Check(store.Search(1, L"") == std::vector<int>{1}, "category filter");
+        Check(store.Search(0, L"").size() == 7, "seven products");
+        Check(store.Search(1, L"") == std::vector<int>({1, 4, 5}), "electronics category filter");
+        Check(store.Search(2, L"") == std::vector<int>({2, 6}), "clothing category filter");
+        Check(store.Search(3, L"") == std::vector<int>({3, 7}), "home category filter");
         Check(store.Search(0, L"티셔츠") == std::vector<int>{2}, "Korean search");
         Check(store.Search(1, L"텀블러").empty(), "category and keyword intersection");
         Check(store.Search(0, L"없는 상품").empty(), "no search results");
@@ -294,6 +318,85 @@ namespace
         ShopStore store;
         Check(!store.Open(missing, error) && !std::filesystem::exists(missing / L"members.txt"), "missing member file not silently recreated");
     }
+    void CatalogMigrationTests(const std::filesystem::path& root)
+    {
+        const auto source = root / L"한글 경로";
+        const auto members = ReadAll(source / L"members.txt");
+        auto oldOrders = ReadAll(source / L"orders.txt");
+        const auto stockStart = oldOrders.find("STOCK 7\n");
+        const auto cartsStart = oldOrders.find("CARTS ", stockStart);
+        Check(stockStart != std::string::npos && cartsStart != std::string::npos, "catalog migration fixture");
+        std::istringstream stocks(oldOrders.substr(stockStart, cartsStart - stockStart));
+        std::string tag;
+        int count = 0;
+        stocks >> tag >> count;
+        std::ostringstream legacyStock;
+        legacyStock << "STOCK 3\n";
+        for (int i = 0; i < count; ++i)
+        {
+            int id = 0, quantity = 0;
+            stocks >> id >> quantity;
+            if (id <= 3) legacyStock << id << ' ' << quantity << '\n';
+        }
+        oldOrders.replace(stockStart, cartsStart - stockStart, legacyStock.str());
+        const std::string emptyCart = "CART \"alice\" 0";
+        const auto aliceCart = oldOrders.find(emptyCart);
+        Check(aliceCart != std::string::npos, "old cart fixture");
+        oldOrders.replace(aliceCart, emptyCart.size(), "CART \"alice\" 1 3 1");
+        const auto directory = root / L"three-to-seven";
+        std::filesystem::create_directories(directory);
+        Write(directory / L"members.txt", members);
+        Write(directory / L"orders.txt", oldOrders);
+        std::wstring error;
+        {
+            FileBlock block(directory / L"orders.txt");
+            ShopStore failed;
+            Check(!failed.Open(directory, error), "migration write failure reported");
+            Check(ReadAll(directory / L"orders.txt") == oldOrders && ReadAll(directory / L"members.txt") == members,
+                "failed migration preserves original files");
+        }
+        {
+            ShopStore migrated;
+            Check(migrated.Open(directory, error), "load and migrate old three-product file");
+            Check(migrated.Products().size() == 7 && ReadAll(directory / L"orders.txt").find("STOCK 7\n") != std::string::npos,
+                "migration persists seven products");
+            Check(ReadAll(directory / L"members.txt") == members, "migration preserves member credentials");
+            Login(migrated, L"alice");
+            Check(migrated.Orders().size() == 2 && migrated.Orders()[0].total == 89000,
+                "migration preserves previous receipts");
+            Check(migrated.Cart().at(3) == 1 && migrated.CartTotal() == 15000, "migration preserves existing cart");
+            Check(migrated.FindProduct(1)->stock == 11 && migrated.FindProduct(2)->stock == 28 &&
+                migrated.FindProduct(3)->stock == 42 && migrated.AvailableStock(3) == 41,
+                "migration preserves old stock and reservations");
+            Check(migrated.AvailableStock(4) == 18 && migrated.AvailableStock(5) == 25 &&
+                migrated.AvailableStock(6) == 40 && migrated.AvailableStock(7) == 50,
+                "migration initializes only new stock");
+            Check(migrated.AddToCart(4, 2, error), "new product available after migration");
+            int order = 0;
+            Check(migrated.PlaceOrder(L"after migration", order, error) && order == 4,
+                "order numbering continues after migration");
+        }
+        {
+            ShopStore reopened;
+            Check(reopened.Open(directory, error), "reopen migrated file");
+            Login(reopened, L"alice");
+            Check(reopened.Cart().empty() && reopened.Orders().size() == 3 && reopened.Orders().back().total == 113000,
+                "new orders and cart persist after migration");
+            Check(reopened.FindProduct(3)->stock == 41 && reopened.FindProduct(4)->stock == 16,
+                "new and existing stock persist together");
+        }
+        const auto broken = root / L"invalid-partial-catalog";
+        std::filesystem::create_directories(broken);
+        auto incomplete = oldOrders;
+        const auto third = incomplete.find("3 42\n");
+        Check(third != std::string::npos, "partial catalog fixture");
+        incomplete.replace(third, 5, "4 18\n");
+        Write(broken / L"members.txt", members);
+        Write(broken / L"orders.txt", incomplete);
+        ShopStore invalid;
+        Check(!invalid.Open(broken, error), "partial catalog is not silently treated as legacy");
+        Check(ReadAll(broken / L"orders.txt") == incomplete, "invalid catalog file preserved");
+    }
 }
 
 int main()
@@ -301,9 +404,11 @@ int main()
     try
     {
         MemoryTests();
+        NewProductsTests();
         const auto root = std::filesystem::current_path() /
             (L"store-tests-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
         PersistenceTests(root);
+        CatalogMigrationTests(root);
         Check(FromUtf8(ToUtf8(L"한글 테스트")) == L"한글 테스트", "Unicode conversion roundtrip");
         Check(VerifyPassword(L"한글Test!2026", "000102030405060708090a0b0c0d0e0f",
             "4fd7c8b6aa033aab8841168754a75357f31f6f31bfcdfdff74594985cba12f9e"),

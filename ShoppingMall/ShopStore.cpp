@@ -22,8 +22,14 @@ namespace
 }
 ShopStore::ShopStore()
 {
-    m_state.products = {{1, L"무선 이어폰", 1, 59000, 12},
-        {2, L"후드 티셔츠", 2, 39000, 30}, {3, L"텀블러", 3, 15000, 45}};
+    m_state.products = {
+        {1, L"무선 이어폰", 1, 59000, 12},
+        {2, L"후드 티셔츠", 2, 39000, 30},
+        {3, L"텀블러", 3, 15000, 45},
+        {4, L"블루투스 스피커", 1, 49000, 18},
+        {5, L"무선 마우스", 1, 25000, 25},
+        {6, L"에코백", 2, 12000, 40},
+        {7, L"머그컵", 3, 9000, 50}};
 }
 ShopStore::~ShopStore() = default;
 bool ShopStore::Open(const std::filesystem::path& directory, std::wstring& error)

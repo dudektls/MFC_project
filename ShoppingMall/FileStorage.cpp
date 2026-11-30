@@ -120,9 +120,11 @@ bool FileStorage::Load(ShopState& state, std::wstring& error)
         Expect(shopping, "MFC_SHOP_ORDERS_V1"); Expect(shopping, "NEXT_ID");
         if (!(shopping >> state.nextOrderId) || state.nextOrderId < 1) throw std::runtime_error("Invalid next id");
         Expect(shopping, "STOCK");
-        if (Count(shopping, state.products.size()) != state.products.size()) throw std::runtime_error("Missing stock");
+        const auto stockCount = Count(shopping, state.products.size());
+        const bool legacyCatalog = stockCount == 3 && state.products.size() == 7;
+        if (stockCount != state.products.size() && !legacyCatalog) throw std::runtime_error("Missing stock");
         std::set<int> productIds;
-        for (std::size_t i = 0; i < state.products.size(); ++i)
+        for (std::size_t i = 0; i < stockCount; ++i)
         {
             int id = 0, stock = 0;
             if (!(shopping >> id >> stock) || stock < 0 || !productIds.insert(id).second) throw std::runtime_error("Invalid stock");
@@ -130,6 +132,9 @@ bool FileStorage::Load(ShopState& state, std::wstring& error)
             if (product == state.products.end() || stock > product->stock) throw std::runtime_error("Unknown product or invalid stock");
             product->stock = stock;
         }
+        // 초기 3개 상품 파일만 명시적으로 확장합니다. 임의의 누락/손상은 허용하지 않습니다.
+        if (legacyCatalog && productIds != std::set<int>{1, 2, 3})
+            throw std::runtime_error("Invalid legacy catalog");
         Expect(shopping, "CARTS");
         const auto cartCount = Count(shopping, state.members.size());
         for (std::size_t i = 0; i < cartCount; ++i)
@@ -176,6 +181,10 @@ bool FileStorage::Load(ShopState& state, std::wstring& error)
             state.orders.push_back(std::move(order));
         }
         End(shopping);
+        shopping.close();
+        // 기존 회원·주문·장바구니와 세 상품의 재고를 유지하고 새 상품만 추가합니다.
+        // 교체 실패 시 원본 파일이 유지되며 다음 실행에서 다시 시도할 수 있습니다.
+        if (legacyCatalog) return SaveShopping(state, error);
         return true;
     }
     catch (const std::exception&)
