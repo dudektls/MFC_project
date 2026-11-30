@@ -80,11 +80,24 @@ class ShopUiTests
     }
     static void SpinnerLayout(CShoppingMallDlg& shop)
     {
-        CRect edit, spin, overlap;
-        shop.m_quantity.GetWindowRect(&edit);
-        shop.m_spin.GetWindowRect(&spin);
-        Check(!overlap.IntersectRect(&edit, &spin) && spin.Width() > 0 && spin.Height() > 0,
-            "quantity editor cannot cover spinner");
+        const int pairs[][2] = {{IDC_QUANTITY_EDIT, IDC_QUANTITY_SPIN},
+            {IDC_CART_QUANTITY_EDIT, IDC_CART_QUANTITY_SPIN}};
+        for (const auto& pair : pairs)
+        {
+            CRect edit, spin, overlap;
+            shop.GetDlgItem(pair[0])->GetWindowRect(&edit);
+            shop.GetDlgItem(pair[1])->GetWindowRect(&spin);
+            Check(!overlap.IntersectRect(&edit, &spin) && spin.Width() > 0 && spin.Height() > 0,
+                "both quantity editors cannot cover their spinners");
+            for (int quarter : {1, 3})
+            {
+                CPoint point(spin.CenterPoint().x, spin.top + spin.Height() * quarter / 4);
+                shop.ScreenToClient(&point);
+                const CWnd* hit = shop.ChildWindowFromPoint(point);
+                Check(hit && hit->GetSafeHwnd() == shop.GetDlgItem(pair[1])->GetSafeHwnd(),
+                    "both spinner arrow areas remain clickable without sibling coverage");
+            }
+        }
     }
     static void PressSpin(CShoppingMallDlg& shop, bool increase)
     {

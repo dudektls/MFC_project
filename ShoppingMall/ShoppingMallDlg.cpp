@@ -162,6 +162,7 @@ void CShoppingMallDlg::Layout(int cx, int cy)
     move(IDC_CART_QUANTITY_LABEL, 850, 403, 100, 38);
     move(IDC_CART_QUANTITY_EDIT, 955, 403, 105, 38);
     move(IDC_CART_QUANTITY_SPIN, 1064, 403, 48, 38);
+    m_cartSpin.SetWindowPos(&wndTop, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     move(IDC_TOTAL, 844, 461, 274, 38);
     move(IDC_REMOVE_BUTTON, 844, 500, 130, 28);
     move(IDC_CHANGE_BUTTON, 984, 500, 134, 28);
