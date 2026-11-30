@@ -99,14 +99,15 @@ class ShopUiTests
             }
         }
     }
-    static void PressSpin(CShoppingMallDlg& shop, bool increase)
+    static void PressSpin(CShoppingMallDlg& shop, bool increase, bool cart = true)
     {
+        auto& spin = cart ? shop.m_cartSpin : shop.m_spin;
         CRect client;
-        shop.m_cartSpin.GetClientRect(&client);
+        spin.GetClientRect(&client);
         const LPARAM point = MAKELPARAM(client.Width() / 2,
             increase ? client.Height() / 4 : client.Height() * 3 / 4);
-        shop.m_cartSpin.SendMessage(WM_LBUTTONDOWN, MK_LBUTTON, point);
-        shop.m_cartSpin.SendMessage(WM_LBUTTONUP, 0, point);
+        spin.SendMessage(WM_LBUTTONDOWN, MK_LBUTTON, point);
+        spin.SendMessage(WM_LBUTTONUP, 0, point);
     }
     static void History(CShoppingMallDlg& shop, const CString& total, const CString& product)
     {
@@ -183,14 +184,14 @@ public:
             Check(shop.m_store.Cart().at(1) == 2, "keyboard down decreases exactly one");
             shop.SetDlgItemText(IDC_CART_QUANTITY_EDIT, L"3");
             shop.SetDlgItemText(IDC_CART_QUANTITY_EDIT, L"99");
-            Check(shop.m_store.Cart().at(1) == 3 && Text(shop, IDC_STATUS).Find(L"재고") >= 0, "stock validation UI");
-            Check(shop.m_products.GetItemText(0, 2) == L"9", "invalid edit preserves displayed stock");
-            Click(shop, IDC_ORDER_BUTTON);
-            Check(shop.m_store.Orders().empty(), "invalid quantity blocks order");
+            Check(shop.m_store.Cart().at(1) == 12 && Text(shop, IDC_CART_QUANTITY_EDIT) == L"12", "cart edit clamps to stock limit");
+            Check(shop.m_products.GetItemText(0, 2) == L"0" && !shop.m_spin.IsWindowEnabled(), "reserved all stock disables further additions");
+            PressSpin(shop, true);
+            Check(shop.m_store.Cart().at(1) == 12, "cart upper arrow stops at available total");
             shop.SetDlgItemText(IDC_CART_QUANTITY_EDIT, L"0");
-            Check(shop.m_store.Cart().at(1) == 3, "zero edit preserves quantity");
+            Check(shop.m_store.Cart().at(1) == 1 && Text(shop, IDC_CART_QUANTITY_EDIT) == L"1", "zero edit clamps to one");
             shop.SetDlgItemText(IDC_CART_QUANTITY_EDIT, L"");
-            Check(shop.m_store.Cart().at(1) == 3, "empty edit preserves quantity");
+            Check(shop.m_store.Cart().at(1) == 1, "empty edit preserves quantity");
             shop.SetDlgItemText(IDC_CART_QUANTITY_EDIT, L"2");
             LRESULT result = 0;
             shop.OnProductClicked(nullptr, &result);
@@ -261,7 +262,7 @@ public:
             shop.SetWindowPos(nullptr, 0, 0, 920, 600, SWP_NOMOVE | SWP_NOZORDER);
             CRect client;
             shop.GetClientRect(&client);
-            for (const int id : {IDC_ORDER_BUTTON, IDC_EXIT_BUTTON, IDC_QUANTITY_EDIT, IDC_QUANTITY_SPIN})
+            for (const int id : {IDC_ORDER_BUTTON, IDC_EXIT_BUTTON, IDC_QUANTITY_EDIT, IDC_QUANTITY_SPIN, IDC_CLEAR_CART_BUTTON})
             {
                 CRect control;
                 shop.GetDlgItem(id)->GetWindowRect(&control);
@@ -307,6 +308,68 @@ public:
             Check(restored.m_store.FindProduct(1)->stock == 12 && restored.m_store.Orders().size() == 2,
                 "confirm stock reset from history preserves orders");
             multiple.DestroyWindow();
+        }
+        const auto limitedFolder = folder / L"stock-limits";
+        {
+            TestWindow limited(limitedFolder);
+            Check(limited.Create(IDD_SHOP_DIALOG) != FALSE, "create stock limit scenario");
+            Check(!limited.GetDlgItem(IDC_CLEAR_CART_BUTTON)->IsWindowEnabled(), "empty guest cart cannot be cleared");
+            RegisterScenario other(limited.m_store, &limited, L"other");
+            Check(other.DoModal() == IDOK, "create other stock reservation member");
+            std::wstring error;
+            Check(limited.m_store.AddToCart(1, 9, error), "other member reserves nine");
+            limited.m_store.Logout();
+            RegisterScenario buyer(limited.m_store, &limited, L"buyer");
+            Check(buyer.DoModal() == IDOK, "create buyer");
+            Sync(limited);
+            Select(limited, 0);
+            int low = 0, high = 0;
+            limited.m_spin.GetRange32(low, high);
+            Check(low == 1 && high == 3, "add spinner maximum is remaining three");
+            PressSpin(limited, true, false);
+            Check(Text(limited, IDC_QUANTITY_EDIT) == L"2", "add arrow increments by one");
+            PressSpin(limited, true, false);
+            PressSpin(limited, true, false);
+            Check(Text(limited, IDC_QUANTITY_EDIT) == L"3", "add arrow cannot exceed three");
+            limited.SetDlgItemText(IDC_QUANTITY_EDIT, L"4");
+            Check(Text(limited, IDC_QUANTITY_EDIT) == L"3", "manual add input clamps four to three");
+            limited.SetDlgItemText(IDC_QUANTITY_EDIT, L"");
+            limited.OnQuantityFocusLost();
+            Check(Text(limited, IDC_QUANTITY_EDIT) == L"1", "unfinished add input normalizes on focus loss");
+            limited.SetDlgItemText(IDC_QUANTITY_EDIT, L"3");
+            Click(limited, IDC_ADD_BUTTON);
+            Check(limited.m_store.Cart().at(1) == 3 && limited.m_products.GetItemText(0, 2) == L"0", "add all remaining stock");
+            Check(!limited.m_spin.IsWindowEnabled() && !limited.GetDlgItem(IDC_ADD_BUTTON)->IsWindowEnabled() &&
+                Text(limited, IDC_QUANTITY_EDIT) == L"0", "sold out product disables additional quantity and add button");
+            limited.m_cartSpin.GetRange32(low, high);
+            Check(low == 1 && high == 3 && limited.m_cartSpin.IsWindowEnabled(), "cart can retain own three reserved items");
+            PressSpin(limited, true);
+            limited.SetDlgItemText(IDC_CART_QUANTITY_EDIT, L"4");
+            Check(limited.m_store.Cart().at(1) == 3 && Text(limited, IDC_CART_QUANTITY_EDIT) == L"3", "cart mouse and direct input respect other member reservations");
+            limited.SetDlgItemText(IDC_CART_QUANTITY_EDIT, L"2");
+            Check(limited.m_store.AvailableStock(1) == 1 && limited.m_spin.IsWindowEnabled(), "decrease returns stock and reenables additions");
+            Select(limited, 2);
+            Click(limited, IDC_ADD_BUTTON);
+            questionAnswer = IDNO;
+            Click(limited, IDC_CLEAR_CART_BUTTON);
+            Check(limited.m_store.Cart().size() == 2, "cancel clear preserves every cart line");
+            questionAnswer = IDYES;
+            Click(limited, IDC_CLEAR_CART_BUTTON);
+            Check(limited.m_store.Cart().empty() && limited.m_cart.GetCount() == 0 && Text(limited, IDC_TOTAL) == L"합계: 0원", "clear removes entire cart and resets total");
+            Check(limited.m_store.AvailableStock(1) == 3 && limited.m_store.AvailableStock(3) == 45,
+                "clear returns all reserved quantities without touching other member");
+            Check(!limited.GetDlgItem(IDC_CLEAR_CART_BUTTON)->IsWindowEnabled() && !limited.m_cartSpin.IsWindowEnabled(), "cleared cart controls disabled");
+            Select(limited, 0);
+            limited.m_spin.GetRange32(low, high);
+            Check(high == 3, "clear recalculates add quantity limit");
+        }
+        {
+            TestWindow reopened(limitedFolder);
+            Check(reopened.Create(IDD_SHOP_DIALOG) != FALSE, "reopen cleared cart scenario");
+            LoginScenario buyer(reopened.m_store, &reopened, L"buyer");
+            Check(buyer.DoModal() == IDOK, "login after clear and restart");
+            Sync(reopened);
+            Check(reopened.m_store.Cart().empty() && reopened.m_store.AvailableStock(1) == 3, "cleared cart persists after restart");
         }
     }
 };

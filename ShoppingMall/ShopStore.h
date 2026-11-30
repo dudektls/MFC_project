@@ -43,6 +43,8 @@ public:
     const Product* FindProduct(int id) const;
     // 다른 회원을 포함한 모든 장바구니의 예약 수량을 제외한 남은 재고입니다.
     int AvailableStock(int productId) const;
+    // 현재 회원이 이미 담은 수량을 포함한 장바구니 수량 상한입니다.
+    int CartQuantityLimit(int productId) const;
     std::vector<int> Search(int category, const std::wstring& keyword) const;
     std::int64_t CartTotal() const;
     bool IsLoggedIn() const { return !m_currentUser.empty(); }
@@ -53,6 +55,7 @@ public:
     bool AddToCart(int productId, int quantity, std::wstring& error);
     bool SetCartQuantity(int productId, int quantity, std::wstring& error);
     bool RemoveFromCart(int productId, std::wstring& error);
+    bool ClearCart(std::wstring& error);
     bool ResetStock(std::wstring& error);
     bool PlaceOrder(const std::wstring& createdAt, int& orderId, std::wstring& error);
 private:

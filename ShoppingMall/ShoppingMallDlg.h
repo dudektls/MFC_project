@@ -24,11 +24,14 @@ protected:
     afx_msg void OnLogin();
     afx_msg void OnRegister();
     afx_msg void OnQuantityEdited();
+    afx_msg void OnAddQuantityEdited();
+    afx_msg void OnQuantityFocusLost();
     afx_msg void OnQuantityStep(NMHDR* header, LRESULT* result);
     afx_msg void OnProductSelection(NMHDR* header, LRESULT* result);
     afx_msg void OnProductClicked(NMHDR* header, LRESULT* result);
     afx_msg void OnAddToCart();
     afx_msg void OnRemoveFromCart();
+    afx_msg void OnClearCart();
     afx_msg void OnChangeQuantity();
     afx_msg void OnCartSelection();
     afx_msg void OnOrder();
@@ -68,6 +71,8 @@ private:
     void RefreshStock();
     void RefreshCart(int selectedProductId = 0);
     void UpdateStatus();
+    int QuantityLimit(bool cart) const;
+    void UpdateQuantityLimits();
     bool ReadQuantity(int& quantity, bool notify = true, bool cart = false);
     void SetCartQuantityInput(int quantity);
     void SetQuantity(int quantity);

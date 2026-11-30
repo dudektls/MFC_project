@@ -318,6 +318,42 @@ namespace
         ShopStore store;
         Check(!store.Open(missing, error) && !std::filesystem::exists(missing / L"members.txt"), "missing member file not silently recreated");
     }
+    void ClearCartTests(const std::filesystem::path& root)
+    {
+        const auto directory = root / L"clear-cart";
+        std::wstring error;
+        {
+            ShopStore store;
+            Check(store.Open(directory, error), "open clear cart test store");
+            Check(!store.ClearCart(error), "guest cannot clear cart");
+            Check(store.Register(L"alice", password, error) && store.Register(L"bob", password, error), "create clear cart members");
+            Login(store, L"bob");
+            Check(store.AddToCart(1, 9, error), "reserve other member stock");
+            Login(store, L"alice");
+            Check(store.CartQuantityLimit(1) == 3 && store.AvailableStock(1) == 3, "quantity limit excludes other member reservations");
+            Check(!store.AddToCart(1, 4, error) && store.AddToCart(1, 3, error), "model rejects adding four when three remain");
+            Check(store.CartQuantityLimit(1) == 3 && store.AvailableStock(1) == 0, "cart limit includes own reservation");
+            Check(store.AddToCart(3, 2, error), "add second line for clear");
+            const auto original = ReadAll(directory / L"orders.txt");
+            {
+                FileBlock block(directory / L"orders.txt");
+                Check(!store.ClearCart(error), "clear reports save failure");
+                Check(store.Cart().size() == 2 && store.Cart().at(1) == 3 && store.AvailableStock(1) == 0,
+                    "failed clear preserves cart and reservations");
+                Check(ReadAll(directory / L"orders.txt") == original, "failed clear preserves saved data");
+            }
+            Check(store.ClearCart(error) && store.Cart().empty() && store.CartTotal() == 0, "clear all cart lines atomically");
+            Check(store.AvailableStock(1) == 3 && store.AvailableStock(3) == 45 && store.FindProduct(1)->stock == 12,
+                "clear releases reservations without changing on-hand stock");
+            Check(store.ClearCart(error), "empty clear succeeds");
+        }
+        ShopStore restored;
+        Check(restored.Open(directory, error), "reload cleared cart");
+        Login(restored, L"alice");
+        Check(restored.Cart().empty() && restored.Orders().empty(), "clear persists and does not create order");
+        Login(restored, L"bob");
+        Check(restored.Cart().at(1) == 9 && restored.AvailableStock(1) == 3, "clear preserves other member cart after restart");
+    }
     void CatalogMigrationTests(const std::filesystem::path& root)
     {
         const auto source = root / L"한글 경로";
@@ -408,6 +444,7 @@ int main()
         const auto root = std::filesystem::current_path() /
             (L"store-tests-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
         PersistenceTests(root);
+        ClearCartTests(root);
         CatalogMigrationTests(root);
         Check(FromUtf8(ToUtf8(L"한글 테스트")) == L"한글 테스트", "Unicode conversion roundtrip");
         Check(VerifyPassword(L"한글Test!2026", "000102030405060708090a0b0c0d0e0f",

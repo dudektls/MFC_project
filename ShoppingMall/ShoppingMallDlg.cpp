@@ -8,8 +8,17 @@
 namespace
 {
     CString Won(std::int64_t amount) { return CString(FormatWon(amount).c_str()); }
-
-
+    bool ParseQuantity(const CString& text, int& quantity)
+    {
+        quantity = 0;
+        if (text.IsEmpty()) return false;
+        for (int i = 0; i < text.GetLength(); ++i)
+        {
+            if (text[i] < L'0' || text[i] > L'9') return false;
+            quantity = (std::min)(1000, quantity * 10 + text[i] - L'0');
+        }
+        return true;
+    }
 }
 
 BEGIN_MESSAGE_MAP(CShoppingMallDlg, CDialogEx)
@@ -18,12 +27,16 @@ BEGIN_MESSAGE_MAP(CShoppingMallDlg, CDialogEx)
     ON_BN_CLICKED(IDC_LOGIN_BUTTON, &CShoppingMallDlg::OnLogin)
     ON_BN_CLICKED(IDC_REGISTER_BUTTON, &CShoppingMallDlg::OnRegister)
     ON_EN_CHANGE(IDC_CART_QUANTITY_EDIT, &CShoppingMallDlg::OnQuantityEdited)
+    ON_EN_CHANGE(IDC_QUANTITY_EDIT, &CShoppingMallDlg::OnAddQuantityEdited)
+    ON_EN_KILLFOCUS(IDC_QUANTITY_EDIT, &CShoppingMallDlg::OnQuantityFocusLost)
+    ON_EN_KILLFOCUS(IDC_CART_QUANTITY_EDIT, &CShoppingMallDlg::OnQuantityFocusLost)
     ON_NOTIFY(UDN_DELTAPOS, IDC_QUANTITY_SPIN, &CShoppingMallDlg::OnQuantityStep)
     ON_NOTIFY(UDN_DELTAPOS, IDC_CART_QUANTITY_SPIN, &CShoppingMallDlg::OnQuantityStep)
     ON_NOTIFY(LVN_ITEMCHANGED, IDC_PRODUCT_LIST, &CShoppingMallDlg::OnProductSelection)
     ON_NOTIFY(NM_CLICK, IDC_PRODUCT_LIST, &CShoppingMallDlg::OnProductClicked)
     ON_BN_CLICKED(IDC_ADD_BUTTON, &CShoppingMallDlg::OnAddToCart)
     ON_BN_CLICKED(IDC_REMOVE_BUTTON, &CShoppingMallDlg::OnRemoveFromCart)
+    ON_BN_CLICKED(IDC_CLEAR_CART_BUTTON, &CShoppingMallDlg::OnClearCart)
     ON_BN_CLICKED(IDC_CHANGE_BUTTON, &CShoppingMallDlg::OnChangeQuantity)
     ON_LBN_SELCHANGE(IDC_CART_LIST, &CShoppingMallDlg::OnCartSelection)
     ON_BN_CLICKED(IDC_ORDER_BUTTON, &CShoppingMallDlg::OnOrder)
@@ -164,8 +177,12 @@ void CShoppingMallDlg::Layout(int cx, int cy)
     move(IDC_CART_QUANTITY_SPIN, 1064, 403, 48, 38);
     m_cartSpin.SetWindowPos(&wndTop, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     move(IDC_TOTAL, 844, 461, 274, 38);
-    move(IDC_REMOVE_BUTTON, 844, 500, 130, 28);
-    move(IDC_CHANGE_BUTTON, 984, 500, 134, 28);
+    move(IDC_REMOVE_BUTTON, 844, 500, 80, 28);
+    move(IDC_CHANGE_BUTTON, 928, 500, 90, 28);
+    move(IDC_CLEAR_CART_BUTTON, 1022, 500, 96, 28);
+    GetDlgItem(IDC_REMOVE_BUTTON)->SetWindowText(L"삭제");
+    for (int id : {IDC_REMOVE_BUTTON, IDC_CHANGE_BUTTON, IDC_CLEAR_CART_BUTTON})
+        GetDlgItem(id)->SetFont(&m_smallFont);
     move(IDC_QUANTITY_LABEL, 365, 548, 61, 46);
     // 입력칸 안에 겹쳐 두면 편집 컨트롤의 다시 그리기가 화살표를 가립니다.
     // buddy는 값만 연결하고 위치/크기는 서로 겹치지 않게 직접 배치합니다.
@@ -226,6 +243,7 @@ void CShoppingMallDlg::RefreshStock()
         stock.Format(L"%d", m_store.AvailableStock(static_cast<int>(m_products.GetItemData(row))));
         m_products.SetItemText(row, 2, stock);
     }
+    UpdateQuantityLimits();
 }
 
 void CShoppingMallDlg::RefreshCart(int selectedProductId)
@@ -287,20 +305,15 @@ bool CShoppingMallDlg::ReadQuantity(int& quantity, bool notify, bool cart)
     CEdit& input = cart ? m_cartQuantity : m_quantity;
     input.GetWindowText(text);
     text.Trim();
-    quantity = 0;
-    bool valid = !text.IsEmpty() && text.GetLength() <= 3;
-    for (int i = 0; valid && i < text.GetLength(); ++i)
-    {
-        if (text[i] < L'0' || text[i] > L'9')
-            valid = false;
-        else
-            quantity = quantity * 10 + text[i] - L'0';
-    }
-    if (!valid || quantity < 1 || quantity > 999)
+    const int limit = QuantityLimit(cart);
+    if (!ParseQuantity(text, quantity) || quantity < 1 || quantity > limit)
     {
         if (notify)
         {
-            AfxMessageBox(L"수량은 1~999 사이의 정수로 입력하세요.", MB_ICONWARNING);
+            CString message;
+            if (limit > 0) message.Format(L"선택한 상품의 수량은 1~%d개로 입력하세요.", limit);
+            else message = L"담을 수 있는 재고가 없습니다.";
+            AfxMessageBox(message, MB_ICONWARNING);
             input.SetFocus();
             input.SetSel(0, -1);
         }
@@ -390,6 +403,7 @@ void CShoppingMallDlg::OnCartSelection()
     m_cartSpin.EnableWindow(id != 0);
     GetDlgItem(IDC_REMOVE_BUTTON)->EnableWindow(id != 0);
     GetDlgItem(IDC_CHANGE_BUTTON)->EnableWindow(id != 0);
+    UpdateQuantityLimits();
 }
 
 void CShoppingMallDlg::OnRemoveFromCart()
@@ -405,19 +419,78 @@ void CShoppingMallDlg::OnRemoveFromCart()
     UpdateStatus();
 }
 
+void CShoppingMallDlg::OnClearCart()
+{
+    if (!m_store.IsLoggedIn() || m_store.Cart().empty()) return;
+    if (AfxMessageBox(L"장바구니의 모든 상품을 비우시겠습니까?", MB_YESNO | MB_ICONQUESTION) != IDYES)
+        return;
+    std::wstring error;
+    if (!m_store.ClearCart(error))
+    { AfxMessageBox(error.c_str(), MB_ICONWARNING); return; }
+    RefreshCart();
+    SetQuantity(1);
+    UpdateStatus();
+}
+
+int CShoppingMallDlg::QuantityLimit(bool cart) const
+{
+    return cart ? m_store.CartQuantityLimit(SelectedCartProductId())
+        : (std::min)(999, m_store.AvailableStock(SelectedProductId()));
+}
+
+void CShoppingMallDlg::UpdateQuantityLimits()
+{
+    const bool guard = m_quantityGuard;
+    m_quantityGuard = true;
+    const int addLimit = QuantityLimit(false);
+    m_spin.SetRange32(addLimit > 0 ? 1 : 0, addLimit);
+    CString text;
+    m_quantity.GetWindowText(text);
+    int quantity = 1;
+    ParseQuantity(text, quantity);
+    SetQuantity(quantity);
+    m_quantity.EnableWindow(addLimit > 0);
+    m_spin.EnableWindow(addLimit > 0);
+    GetDlgItem(IDC_ADD_BUTTON)->EnableWindow(addLimit > 0);
+    const int cartLimit = QuantityLimit(true);
+    const bool selected = SelectedCartProductId() != 0;
+    m_cartSpin.SetRange32(cartLimit > 0 ? 1 : 0, cartLimit);
+    const auto line = m_store.Cart().find(SelectedCartProductId());
+    SetCartQuantityInput(line == m_store.Cart().end() ? 0 : line->second);
+    m_cartQuantity.EnableWindow(selected && cartLimit > 0);
+    m_cartSpin.EnableWindow(selected && cartLimit > 0);
+    GetDlgItem(IDC_CHANGE_BUTTON)->EnableWindow(selected && cartLimit > 0);
+    GetDlgItem(IDC_CLEAR_CART_BUTTON)->EnableWindow(m_store.IsLoggedIn() && !m_store.Cart().empty());
+    m_quantityGuard = guard;
+}
+
 void CShoppingMallDlg::SetCartQuantityInput(int quantity)
 {
+    const bool guard = m_quantityGuard;
     m_quantityGuard = true;
-    if (quantity > 0) m_cartSpin.SetPos32(quantity);
-    else m_cartQuantity.SetWindowText(L"");
-    m_quantityGuard = false;
+    CString desired;
+    if (quantity > 0) desired.Format(L"%d", (std::min)(quantity, QuantityLimit(true)));
+    CString current;
+    m_cartQuantity.GetWindowText(current);
+    if (current != desired)
+    {
+        if (quantity > 0) m_cartSpin.SetPos32((std::min)(quantity, QuantityLimit(true)));
+        else m_cartQuantity.SetWindowText(L"");
+    }
+    m_quantityGuard = guard;
 }
 
 void CShoppingMallDlg::SetQuantity(int quantity)
 {
+    const bool guard = m_quantityGuard;
     m_quantityGuard = true;
-    m_spin.SetPos32(quantity);
-    m_quantityGuard = false;
+    const int limit = QuantityLimit(false);
+    quantity = limit > 0 ? (std::clamp)(quantity, 1, limit) : 0;
+    CString desired, current;
+    desired.Format(L"%d", quantity);
+    m_quantity.GetWindowText(current);
+    if (current != desired) m_spin.SetPos32(quantity);
+    m_quantityGuard = guard;
 }
 
 void CShoppingMallDlg::OnProductSelection(NMHDR* header, LRESULT* result)
@@ -446,21 +519,42 @@ void CShoppingMallDlg::OnQuantityEdited()
     const int id = SelectedCartProductId();
     if (!id) return;
     int quantity;
-    if (!ReadQuantity(quantity, false, true))
+    CString text;
+    m_cartQuantity.GetWindowText(text);
+    const int limit = QuantityLimit(true);
+    if (!ParseQuantity(text, quantity) || limit < 1)
     {
-        SetDlgItemText(IDC_STATUS, L"수량은 1~999의 정수여야 합니다. 기존 수량을 유지합니다.");
+        SetDlgItemText(IDC_STATUS, L"수량을 입력하세요. 입력을 마치지 않으면 기존 수량을 유지합니다.");
         return;
     }
+    quantity = (std::clamp)(quantity, 1, limit);
+    SetCartQuantityInput(quantity);
     const auto line = m_store.Cart().find(id);
     if (line == m_store.Cart().end() || line->second == quantity) return;
     std::wstring error;
     if (!m_store.SetCartQuantity(id, quantity, error))
     {
+        SetCartQuantityInput(line->second);
         SetDlgItemText(IDC_STATUS, error.c_str());
         return;
     }
     RefreshCart(id);
     UpdateStatus();
+}
+
+void CShoppingMallDlg::OnAddQuantityEdited()
+{
+    if (!m_ready || m_quantityGuard) return;
+    CString text;
+    m_quantity.GetWindowText(text);
+    int quantity;
+    if (ParseQuantity(text, quantity)) SetQuantity(quantity);
+}
+
+void CShoppingMallDlg::OnQuantityFocusLost()
+{
+    if (!m_ready || m_quantityGuard) return;
+    UpdateQuantityLimits();
 }
 
 void CShoppingMallDlg::OnQuantityStep(NMHDR* header, LRESULT* result)

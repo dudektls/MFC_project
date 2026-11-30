@@ -80,6 +80,11 @@ int ShopStore::AvailableStock(int productId) const
     const auto* product = FindProduct(productId);
     return product ? (std::max)(0, product->stock - ReservedQuantity(productId)) : 0;
 }
+int ShopStore::CartQuantityLimit(int productId) const
+{
+    const auto* product = FindProduct(productId);
+    return product ? (std::clamp)(product->stock - ReservedQuantity(productId, m_currentUser), 0, 999) : 0;
+}
 std::vector<int> ShopStore::Search(int category, const std::wstring& keyword) const
 {
     std::vector<int> result;
@@ -149,7 +154,7 @@ bool ShopStore::SetCartQuantity(int productId, int quantity, std::wstring& error
     const auto* product = FindProduct(productId);
     if (!product) error = L"상품을 찾을 수 없습니다.";
     else if (quantity < 1 || quantity > 999) error = L"수량은 1~999 사이의 정수로 입력하세요.";
-    else if (quantity > (std::max)(0, product->stock - ReservedQuantity(productId, m_currentUser)))
+    else if (quantity > CartQuantityLimit(productId))
         error = L"남은 재고가 부족합니다. 다른 회원의 장바구니에 확보된 수량도 반영됩니다.";
     else
     {
@@ -173,6 +178,14 @@ bool ShopStore::RemoveFromCart(int productId, std::wstring& error)
     if (!RequireLogin(error)) return false;
     ShopState next = m_state;
     next.carts[m_currentUser].erase(productId);
+    return CommitShopping(std::move(next), error);
+}
+bool ShopStore::ClearCart(std::wstring& error)
+{
+    if (!RequireLogin(error)) return false;
+    if (Cart().empty()) return true;
+    ShopState next = m_state;
+    next.carts[m_currentUser].clear();
     return CommitShopping(std::move(next), error);
 }
 bool ShopStore::ResetStock(std::wstring& error)
